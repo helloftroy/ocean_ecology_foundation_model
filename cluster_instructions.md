@@ -185,7 +185,7 @@ Also paste back from the finished prep, if not done yet: `tail -80 logs/oefm_pre
 `cat data/processed/regional/tiles/v2/index/summary_by_product.csv data/processed/regional/tiles/v2/index/eval_coverage_summary.csv`,
 and copy back `data/processed/regional/tiles/v2/examples/`.
 
-**I2. Granite benchmark on the eDNA probes (2026-11-28)** ▶️. Your question: is Granite
+**I2. Granite benchmark on the eDNA probes (2026-11-28)** ✅ probes (116743 / 116744): Granite is below stage1_A/e1 in 111 of 112 eDNA family x window cells; see the decision log, "Granite benchmark". Test-year rotation not printed yet (check the log tail). Your question: is Granite
 (`ibm-granite/granite-geospatial-ocean`, from `multimodal_granite`) better than our runs on the same
 eDNA targets? If so, that argues against continuing this training. Granite's embedding per eDNA event:
 the last hidden state mean-pooled over one whole 42 x 42 OLCI tile (~12.6 km), the overpass nearest in
@@ -1053,6 +1053,32 @@ reliable gain; most intervals include 0. D3 16S causal is worse with PACE (-0.12
 5. PACE adds no measurable skill in any run yet (138 PACE-era eDNA samples, 3 cruises).
 6. 2.11 (A vs D3 for stage 2) is your decision.
 
+### Granite benchmark (jobs 116743 tile / 116744 strict, 2026-11-28): Granite does not beat our runs
+
+Same eDNA targets, splits, ridge probe and sequencing covariates; median test R^2 per family, PACE visible.
+Granite is one fixed embedding per sample, so its causal and retro values are identical; retro1 / retro3
+differ only through the samples common to every feature set.
+
+Mean over the 7 eDNA families (nmf_k5/10/15/20, pc, phyto, taxon), retro3 window:
+
+| set | 16S Granite | 16S raw | 16S A/e1 | 16S D3/e1 | 18S Granite | 18S raw | 18S A/e1 | 18S D3/e1 |
+|---|---|---|---|---|---|---|---|---|
+| tile (913: train 730, test 183) | 0.249 | 0.210 | 0.456 | 0.399 | 0.124 | 0.086 | 0.351 | 0.317 |
+| strict (<= 6.3 km, <= 3 d; 393: train 311, test 82) | 0.319 | 0.127 | 0.413 | 0.357 | 0.191 | 0.039 | 0.302 | 0.238 |
+
+- Cells where Granite beats stage1_A/e1: tile 0 of 56; strict 1 of 56 (16S phyto retro1, 0.654 vs
+  0.649). Closest strict cells: 16S pc causal 0.291 vs 0.296, 16S nmf_k15 retro1 0.214 vs 0.217,
+  18S taxon 0.074 vs 0.078 (causal).
+- Granite beats stage1_D3/e1 in some strict 16S cells: phyto in every window (0.646-0.654 vs
+  0.512-0.550), nmf_k10 causal (0.313 vs 0.260), pc causal (0.291 vs 0.237). D3 still leads on the
+  family mean.
+- Granite beats raw reflectance and meta almost everywhere, and the B / C arms on many families.
+- The strict subset helps Granite (16S mean 0.249 -> 0.319) and costs us (A/e1 0.456 -> 0.413),
+  but the gap stays ~0.1 R^2 (16S) and ~0.11 (18S). The strict test set is 82 samples (47 with PACE).
+- Conclusion: the benchmark gives no reason to stop this training. Remaining caveat: Granite is
+  scored on its own tile choice (whole 12.6 km tile mean-pooled); a sample-centred re-extraction is
+  the last fairness step, unlikely to close a 0.1 gap.
+
 ### G results (job 116439, 2026-11-23): B/C lose amplitude; arm D gets an amplitude term
 **Amplitude test on trained weights** (design document: log-amplitude R² ≥ 0.95, relative distance > 0.05):
 
@@ -1879,6 +1905,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-11-28 | 116743 / 116744 | Granite I2 probes ✅ (tile / strict): Granite below stage1_A/e1 in 111 of 112 eDNA cells; retro3 family means 16S 0.249 vs 0.456 (tile), 0.319 vs 0.413 (strict); 18S 0.124 vs 0.351, 0.191 vs 0.302. See decision log "Granite benchmark". Rotation table not in the log yet |
 | 2026-11-28 | 116741 / 116742 | Granite I2 (tile / strict) ❌ cancelled: the evalsets run that crashed (10:40) had already written `eval/matched/moana_matchups.csv.gz` (1,090 rows, `dataset` column edna_16S); the probes read every matched `*.csv.gz` and took it as a second edna_16S set in the retro windows (`probes edna_16S/retro: extra features granite/...: 240 of 1090`). 116711 predates the file, so step I is clean. Fix: `evaluate.matched_files` reads only `<dataset>.csv.gz` whose dataset column matches the name, logs anything else. Move the stray file aside and resubmit I2 |
 | 2026-11-28 | login | evalsets after the eclipse exclusion ✅: counts unchanged from 116353/116167: eDNA 16S/18S test 183 (PACE >= 1: 100, >= 2: 92), train 730; CRCP test 1,057 (1,027/995), train 1,961 (1,942 usable); MaxN test 616 (616/616), train 3,189 (2,821 usable); SFER test 465 (464 usable, 459/457), train 2,709 (2,433 usable; PACE 346/329). The excluded afternoon changed no sample's usability. Next: Granite jobs (I2) |
 | 2026-11-28 | 116737, login | evalcover with the eclipse exclusion ✅: 11,823 evaluation points; 1,105 observations excluded (2024-04-08 15:30-21:30 UTC). `evalsets` then crashed (KeyError label_split): moana_matchups.csv.gz, written into eval/ by the MOANA step, was read as a target set. Fixed (non-target files skipped) |
