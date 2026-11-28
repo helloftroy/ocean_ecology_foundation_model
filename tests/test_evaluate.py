@@ -121,6 +121,9 @@ def build_root(root):
             mo[f"moana_{g}_pm{w}"] = 4 + 0.3 * edf[col] + rng.normal(0, 0.2, len(edf))
         mo[f"moana_ndays_pm{w}"] = 2
     mo.to_csv(eval_dir(cfg) / "moana_matchups.csv.gz", index=False)
+    # a stale copy in matched/ (left there by an evalsets run before match_eval skipped moana_*): its
+    # dataset column says edna_16S, and the probes must not read it as a second 16S set
+    mo.to_csv(ed / "moana_matchups.csv.gz", index=False)
     # CRCP-like reef fish: survey units on 15 sites, habitat covariates, counts tied to depth
     fr = []
     for i in range(150):
@@ -217,6 +220,33 @@ class TestBootstrap(unittest.TestCase):
         yb = (rng.random(60) > 0.5).astype(float)
         a = _boot_auc(yb, p, I)
         self.assertAlmostEqual(a[k], roc_auc_score(yb[I[k]], p[I[k]]))
+
+
+class TestMatchedFiles(unittest.TestCase):
+    def test_stray_file_skipped(self):
+        import pandas as pd
+
+        from oefm.config import load_config
+        from oefm.model import evaluate as ev
+
+        old = os.environ.get("OEFM_DATA_ROOT")
+        with tempfile.TemporaryDirectory() as d:
+            try:
+                os.environ["OEFM_DATA_ROOT"] = d
+                cfg = load_config()
+                md = ev.eval_dir(cfg) / "matched"
+                md.mkdir(parents=True)
+                pd.DataFrame({"dataset": ["edna_16S"], "sample_id": ["a"]}).to_csv(md / "edna_16S.csv.gz", index=False)
+                pd.DataFrame({"dataset": ["edna_16S"], "sample_id": ["a"]}).to_csv(md / "moana_matchups.csv.gz", index=False)
+                pd.DataFrame({"x": [1]}).to_csv(md / "other.csv.gz", index=False)
+                logs = []
+                self.assertEqual([f.name for f in ev.matched_files(cfg, logs.append)], ["edna_16S.csv.gz"])
+                self.assertEqual(len(logs), 2)
+            finally:
+                if old is None:
+                    os.environ.pop("OEFM_DATA_ROOT", None)
+                else:
+                    os.environ["OEFM_DATA_ROOT"] = old
 
 
 class TestEvaluate(unittest.TestCase):

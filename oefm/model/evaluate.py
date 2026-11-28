@@ -233,11 +233,30 @@ def _point_embeddings(model: Model, batch: dict, nbs: list[np.ndarray]) -> dict[
     return res
 
 
+def matched_files(cfg, log=print) -> list[Path]:
+    """The matched evaluation sets: eval/matched/<dataset>.csv.gz whose `dataset` column equals the file
+    name. Anything else there (e.g. a moana_matchups.csv.gz left by an older evalsets run, whose
+    dataset column says edna_16S) is skipped with a log line, so it cannot join a real set's results."""
+    import pandas as pd
+
+    out = []
+    for f in sorted((eval_dir(cfg) / "matched").glob("*.csv.gz")):
+        try:
+            ds = str(pd.read_csv(f, usecols=["dataset"], nrows=1)["dataset"].iloc[0])
+        except (ValueError, KeyError, IndexError):
+            ds = None
+        if f.name != f"{ds}.csv.gz":
+            log(f"  eval/matched/{f.name}: not a matched evaluation set (dataset {ds}); skipped")
+            continue
+        out.append(f)
+    return out
+
+
 def load_points(cfg, limit: int = 0, datasets=None):
     import pandas as pd
 
     frames = []
-    for f in sorted((eval_dir(cfg) / "matched").glob("*.csv.gz")):
+    for f in matched_files(cfg):
         t = pd.read_csv(f, dtype={"sample_id": str}, usecols=lambda c: c in META_COLS)
         if datasets is not None:
             t = t[t["dataset"].isin(datasets)]
@@ -482,7 +501,7 @@ def probe_inputs(cfg, out_dir: Path, window: str, paces, seq_covariates_mode: st
         log(f"probes: no embeddings for window {window}; run --steps embed first")
         return
     key_index = {k: i for i, k in enumerate(next(iter(emb.values()))["key"])}
-    for f in sorted((eval_dir(cfg) / "matched").glob("*.csv.gz")):
+    for f in matched_files(cfg, log):
         df = pd.read_csv(f, dtype={"sample_id": str})
         ds = df["dataset"].iloc[0]
         df["key"] = df["lat"].round(5).astype(str) + "|" + df["lon"].round(5).astype(str) + "|" + df["time_utc"].astype(str)
