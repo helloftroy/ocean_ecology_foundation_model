@@ -245,7 +245,12 @@ coarse). Causal is the headline window; the four windows reuse the same years.
   sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 --export=ALL,RUNS="stage1_A stage1_B stage1_C stage1_D stage1_D3",TAG=amp_cv,EXTRA="--steps amplitude" cluster/evaluate.sbatch
   grep -A16 "Amplitude check" logs/oefm_eval_<id>.out
   ```
-  If D3 passes `log_amplitude_r2_cv`, no loss change is needed. If not, add a brightness term
+  If D3 passes `log_amplitude_r2_cv`, no loss change is needed.
+  Result (job 116748, A B C D D3): e1 `log_amplitude_r2_cv` 0.987 / 0.988 / 0.988 / 0.986 / 0.986, all pass;
+  v1 values reproduced exactly (0.926 / 0.985 / 0.984 / 0.897 / 0.944). e1 `log_blue_green_r2_cv` 0.658 /
+  0.951 / 0.957 / 0.688 / 0.681 (v1 -1.549 / 0.916 / 0.921 / -1.223 / -0.719). B and C still fail
+  rel_distance (e1 x0.5 0.002 / 0.001, x2 0.003 / 0.001; token x0.5 0.034): the real amplitude failure.
+  D3 passes every amplitude criterion; no loss change for D5 (kappa stays 0.1). If not, add a brightness term
   (raise kappa) in the D5 run instead of a separate one.
 
 **J. Bio-GO-SHIP global benchmark (2026-11-23; runs alongside H on `service`)** ▶️. A downstream
@@ -1151,6 +1156,13 @@ Mean over the 7 eDNA families (nmf_k5/10/15/20, pc, phyto, taxon), retro3 window
   options --embeddings-from / --extra-features were set only on `__main__`, not on the
   `oefm.model.evaluate` module robust.py imports ("probes: no embeddings for window ..."). Fixed;
   rerun with `--steps robust` only.
+- Paired bootstrap on the official 2024 test year (robust_bootstrap.csv, 1,000 resamples within the 4
+  test cruises; difference to stage1_A/e1, 56 eDNA family x window cells each):
+  tile (183 test): Granite mean delta -0.196; interval below 0 in 51 cells, includes 0 in 5, above 0 in
+  none; mean P(better than A) 0.01. strict (82 test): Granite mean delta -0.094; below 0 in 13, includes
+  0 in 43, above 0 in none; mean P(better) 0.13. For scale, D3 vs A on the same cells: tile -0.026
+  (below 0 in 13, none above), strict -0.054 (below 0 in 9, none above). These intervals cover
+  sampling within 4 cruises, not cruise-to-cruise variation (rotation does).
 - Conclusion: the benchmark gives no reason to stop this training. Remaining caveat: Granite is
   scored on its own tile choice (whole 12.6 km tile mean-pooled); a sample-centred re-extraction is
   the last fairness step, unlikely to close a 0.1 gap.
@@ -1981,6 +1993,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-11-29 | 116748 amp_cv, granite robust | Amplitude CV metric: every arm passes at E1 (0.986-0.988); the earlier A/D/D3 fails were the probe. B/C still fail rel_distance. Granite bootstrap (2024): tile delta vs A -0.196 (51/56 below 0, none above); strict -0.094 (13/56 below, none above). Stream 116713: 1,035 granules failed before the fix |
 | 2026-11-29 | 116713 | Bio-GO-SHIP stream: OLCI EFR granules FAILED "Shape of array too small to calculate a numerical gradient": the crop to pixels near a zone was 1 column wide where only the swath edge touches a member tile. Fix: `tiling3._min_span` widens crops to >= 3 rows/columns (crops already >= 3 unchanged, so no existing tile changes); `footprint_pairs` returns empty below 2 columns. Failed granules keep their raw file (status verified) and are retried at the start of every stream batch, so `git pull` is enough: each batch spawns fresh workers and records the commit then |
 | 2026-11-28 | login | a_vs_d3.py ✅: causal 70 cells, D3 >= A 34.3 %, mean A-D3 +0.0221, years 95 % [+0.0082, +0.0389]; all 280 cells 32.9 %, +0.0200 [+0.0138, +0.0262]. Between the rule's cases; D3 wins nmf_k5, A wins finer families. Decision log "A vs D3 on eDNA" |
 | 2026-11-28 | laptop | A vs D3 from the 116711 rotation log: D3 > A in 92 of 280 eDNA cells (33 %), between the rule's two cases; `scripts/a_vs_d3.py` for the intervals (I3). Amplitude: features present in the tokenizer; synthetic E1 probe overfits (blue/green R^2 -1.55 A, -0.72 D3), CV-ridge metric added (I4). nu 0.5 run planned (I4) |
