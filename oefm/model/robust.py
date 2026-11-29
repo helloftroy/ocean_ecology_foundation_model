@@ -417,8 +417,41 @@ def _probe_r2(X: np.ndarray, y: np.ndarray, n_train: int) -> float:
     return float(1 - ((p - yt) ** 2).sum() / ((yt - yt.mean()) ** 2).sum())
 
 
+def _probe_r2_cv(X: np.ndarray, y: np.ndarray, n_train: int, alphas=np.logspace(-2, 5, 15), k: int = 5) -> float:
+    """As _probe_r2, with the ridge penalty chosen by k-fold CV inside the training scenes. _probe_r2
+    (alpha 1e-2, 513 coefficients) is nearly unregularised: with 201 training scenes it interpolates,
+    and its held-out R^2 measures overfitting as much as retention (stage 1.5: blue/green R^2 -1.5 for
+    A, -0.7 for D3, which keep brightness on real samples at R^2 0.98)."""
+    tr = np.arange(n_train)
+    folds = np.array_split(tr, k)
+    best, best_err = alphas[0], np.inf
+    for a in alphas:
+        err = 0.0
+        for f in folds:
+            fit = np.setdiff1d(tr, f)
+            err += _ridge_err(X, y, fit, f, a)
+        if err < best_err:
+            best, best_err = a, err
+    p = _ridge_pred(X, y, tr, np.arange(n_train, len(y)), best)
+    yt = y[n_train:]
+    return float(1 - ((p - yt) ** 2).sum() / ((yt - yt.mean()) ** 2).sum())
+
+
+def _ridge_pred(X, y, fit, ev, alpha):
+    mu, sd = X[fit].mean(0), X[fit].std(0)
+    sd = np.where(sd > 1e-8, sd, 1.0)
+    a = (X[fit] - mu) / sd
+    ym = y[fit].mean()
+    w = np.linalg.solve(a.T @ a + alpha * np.eye(a.shape[1]), a.T @ (y[fit] - ym))
+    return (X[ev] - mu) / sd @ w + ym
+
+
+def _ridge_err(X, y, fit, ev, alpha):
+    return float(((_ridge_pred(X, y, fit, ev, alpha) - y[ev]) ** 2).sum())
+
+
 @torch.no_grad()
-def amplitude_check(model, norm, n: int = 300, seed: int = 0, device=None) -> list[dict]:
+def amplitude_check(model, norm, n: int = 1500, seed: int = 0, device=None) -> list[dict]:
     """Synthetic uniform 32 x 32 scenes of one MODIS-Aqua spectrum (3 observations at dt -1, 0, 1).
     Token level (spatial-stage input, cell 0) and E1 level (mean over cells). Returns rows of
     (level, metric, value)."""
@@ -467,8 +500,12 @@ def amplitude_check(model, norm, n: int = 300, seed: int = 0, device=None) -> li
     tk, em = run(specs)
     n_tr = int(0.67 * n)
     for level, z in (("token", tk), ("e1", em)):
-        rows.append({"level": level, "metric": "log_amplitude_r2", "value": _probe_r2(z, np.array(amp), n_tr)})
-        rows.append({"level": level, "metric": "log_blue_green_r2", "value": _probe_r2(z, np.array(ratio), n_tr)})
+        # v1 metrics on the first 300 scenes (as in stage 1 / 1.5), then the CV-ridge version on all n
+        n1 = min(n, 300)
+        rows.append({"level": level, "metric": "log_amplitude_r2", "value": _probe_r2(z[:n1], np.array(amp[:n1]), int(0.67 * n1))})
+        rows.append({"level": level, "metric": "log_blue_green_r2", "value": _probe_r2(z[:n1], np.array(ratio[:n1]), int(0.67 * n1))})
+        rows.append({"level": level, "metric": "log_amplitude_r2_cv", "value": _probe_r2_cv(z, np.array(amp), n_tr)})
+        rows.append({"level": level, "metric": "log_blue_green_r2_cv", "value": _probe_r2_cv(z, np.array(ratio), n_tr)})
     return rows
 
 
@@ -486,7 +523,7 @@ def amplitude(cfg, models, out_dir: Path, log=print) -> None:
             rows.append({"run": info["run"], "arm": info["arm"], "step": info["step"], **r,
                          # design-document test: amplitude only; the blue/green probe is reported, not judged
                          "pass": (None if "blue_green" in r["metric"] else
-                                  bool(r["value"] >= 0.95) if r["metric"].endswith("_r2") else bool(r["value"] > 0.05))})
+                                  bool(r["value"] >= 0.95) if "_r2" in r["metric"] else bool(r["value"] > 0.05))})
     r = pd.DataFrame(rows)
     r.to_csv(out_dir / "amplitude_check.csv", index=False)
     log("Amplitude check on trained weights (design document: log-amplitude R^2 >= 0.95, relative distance "

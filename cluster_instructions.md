@@ -208,6 +208,46 @@ If `--gres=none` is refused, use `--gres=gpu:a100_1g.10gb:1`. Paste back
 `grep -A80 "Median test R" logs/oefm_granite_<v>_<id>.out | head -90` and
 `grep -A60 "Test-year rotation" logs/oefm_granite_<v>_<id>.out | head -70` for each.
 
+**I3. A vs D3 on eDNA: the 2.11 rule (2026-11-28)** ▶️. Your rule: over all eDNA family x test-year
+cells, if D3 >= A in roughly half or more -> tied on eDNA -> D3 (it wins silicate, coarse communities,
+the amplitude test and stage-2 fit); if A wins clearly (>= 70 % of cells, paired interval on the mean
+A - D3 excluding 0) -> A is the better eDNA model. From the 116711 log (years better than A): D3 beats A in
+92 of 280 cells (33 %): 16S 23-29 % per window, 18S 31-46 %; mean D3 - A -0.001 to -0.037. That is between
+the two cases, so the interval decides. Login node, seconds (pandas only):
+```bash
+source /scratch/ptolemy/users/$USER/envs/oefm/bin/activate
+python scripts/a_vs_d3.py data/runs/eval_stage1_5/robust_rotate.csv
+```
+Paste the whole output. Two intervals: `cells` (cells resampled as independent, as planned) and `years`
+(whole test years resampled: families of one year share cruises, so this is the honest one; 5 years,
+coarse). Causal is the headline window; the four windows reuse the same years.
+
+**I4. Tuning before the global run: nu 0.5 and the amplitude test (2026-11-28)** ▶️.
+- nu 0.5 (`stage1_D5`): D3 (nu 0.3) beat D (nu 0.1) on almost everything, so the trend may not have
+  peaked. Same config and 30,000 steps (~28 h on 4 A100):
+  ```bash
+  sbatch --account=191001-366746 --export=ALL,ARM=D,NAME=stage1_D5,OVERRIDES="loss.nu=0.5",CHAIN=1 cluster/train.sbatch
+  ```
+  Then evaluate A, D3 and D5 together (tag stage1_6; D5 needs embed):
+  ```bash
+  sbatch --account=191001-366746 --export=ALL,RUNS="stage1_A stage1_D3 stage1_D5",TAG=stage1_6,EXTRA="--windows causal retro retro1 retro3 seasonal --steps embed probes pace robust amplitude focused" cluster/evaluate.sbatch
+  python scripts/a_vs_d3.py data/runs/eval_stage1_6/robust_rotate.csv --b stage1_D5/e1
+  ```
+- Amplitude: the spec's amplitude features are in the tokenizer (`SpectralTokenizer._amp`: mean
+  transformed value and asinh of mean raw reflectance, through a 2 -> 64 -> D MLP, no LayerNorm on the
+  token) and arm D adds the retention head (`amp_head`, kappa 0.1). On real samples D3 keeps log
+  brightness at R^2 0.981-0.985 (A 0.979-0.984; B/C 0.21-0.52). The synthetic E1 test that D3 "fails"
+  (0.944) fits a nearly unregularised ridge (alpha 1e-2, 513 coefficients) on 201 scenes: its blue/green
+  R^2 is -1.55 (A) and -0.72 (D3), so it measures overfitting too. Added `log_*_r2_cv` (1,500 scenes,
+  ridge alpha by 5-fold CV); the v1 metrics are kept on the first 300 scenes (same values as before).
+  Rerun on A and D3 (minutes; needs the models, so ask for a MIG slice):
+  ```bash
+  sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 --export=ALL,RUNS="stage1_A stage1_B stage1_C stage1_D stage1_D3",TAG=amp_cv,EXTRA="--steps amplitude" cluster/evaluate.sbatch
+  grep -A16 "Amplitude check" logs/oefm_eval_<id>.out
+  ```
+  If D3 passes `log_amplitude_r2_cv`, no loss change is needed. If not, add a brightness term
+  (raise kappa) in the D5 run instead of a separate one.
+
 **J. Bio-GO-SHIP global benchmark (2026-11-23; runs alongside H on `service`)** ▶️. A downstream
 test outside Florida: the Granite / Bio-GO-SHIP metagenome benchmark (same samples, targets and
 protocol; instructions in `multimodal_seusmbol/instructions_agent_biogoship.md`). Decision log:
@@ -1914,6 +1954,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-11-28 | laptop | A vs D3 from the 116711 rotation log: D3 > A in 92 of 280 eDNA cells (33 %), between the rule's two cases; `scripts/a_vs_d3.py` for the intervals (I3). Amplitude: features present in the tokenizer; synthetic E1 probe overfits (blue/green R^2 -1.55 A, -0.72 D3), CV-ridge metric added (I4). nu 0.5 run planned (I4) |
 | 2026-11-28 | 116743 / 116744 (robust) | Robustness step ❌ "probes: no embeddings for window": --embeddings-from / --extra-features not passed to the module robust.py imports under `python -m`. Fixed (evaluate.main sets them on oefm.model.evaluate too; test runs it via `python -m`). Rerun `--steps robust` for both. Spearman added to the decision log |
 | 2026-11-28 | 116743 / 116744 | Granite I2 probes ✅ (tile / strict): Granite below stage1_A/e1 in 111 of 112 eDNA cells; retro3 family means 16S 0.249 vs 0.456 (tile), 0.319 vs 0.413 (strict); 18S 0.124 vs 0.351, 0.191 vs 0.302. See decision log "Granite benchmark". Rotation table not in the log yet |
 | 2026-11-28 | 116741 / 116742 | Granite I2 (tile / strict) ❌ cancelled: the evalsets run that crashed (10:40) had already written `eval/matched/moana_matchups.csv.gz` (1,090 rows, `dataset` column edna_16S); the probes read every matched `*.csv.gz` and took it as a second edna_16S set in the retro windows (`probes edna_16S/retro: extra features granite/...: 240 of 1090`). 116711 predates the file, so step I is clean. Fix: `evaluate.matched_files` reads only `<dataset>.csv.gz` whose dataset column matches the name, logs anything else. Move the stray file aside and resubmit I2 |
