@@ -1124,6 +1124,13 @@ pc +0.0067 (9), phyto +0.0222 (5), taxon +0.0064 (7).
   cells); A wins finer structure (nmf_k20, 16S pc, phyto). D3's other wins (silicate, coarse
   communities, amplitude on real data, stage-2 fit) stand.
 - One seed per arm; the D5 (nu 0.5) evaluation reruns this comparison.
+- Strict subset check (eval_granite_strict/robust_rotate.csv: the 393 samples within 6.3 km and 3 d of a
+  Granite tile, so 311 training samples instead of 730): D3 >= A in 28.6 % of causal cells, mean A - D3
+  +0.0374, years 95 % [+0.0251, +0.0472]; all windows 21.4 %, +0.0425 [+0.0339, +0.0511]; 16S causal
+  28.6 %, +0.0480 [+0.0313, +0.0647]; 18S causal 28.6 %, +0.0268 [+0.0134, +0.0443]. Per family 18S
+  nmf_k5 is the only one where D3 leads (-0.0086, 10 of 20). On tight matchups A's lead roughly doubles
+  and meets the rule's "A wins clearly" case; on the full set it does not. Not separable here: close
+  matchups favouring A's spectral detail vs the smaller training set favouring A.
 
 ### Granite benchmark (jobs 116743 tile / 116744 strict, 2026-11-28): Granite does not beat our runs
 
@@ -1163,6 +1170,10 @@ Mean over the 7 eDNA families (nmf_k5/10/15/20, pc, phyto, taxon), retro3 window
   0 in 43, above 0 in none; mean P(better) 0.13. For scale, D3 vs A on the same cells: tile -0.026
   (below 0 in 13, none above), strict -0.054 (below 0 in 9, none above). These intervals cover
   sampling within 4 cruises, not cruise-to-cruise variation (rotation does).
+- Test-year rotation (scripts/a_vs_d3.py --b granite/...; 2020-2024): tile Granite >= A in 0 % of
+  causal cells (1.1 % of all 280), mean A - Granite +0.1444, years 95 % [+0.1240, +0.1683]; strict
+  11.4 % (13.2 %), +0.0757 [+0.0609, +0.0846]. Largest strict gaps 16S nmf_k10 +0.140, 16S pc +0.114,
+  18S nmf_k5 +0.109; smallest 18S taxon +0.014, 16S phyto +0.028.
 - Conclusion: the benchmark gives no reason to stop this training. Remaining caveat: Granite is
   scored on its own tile choice (whole 12.6 km tile mean-pooled); a sample-centred re-extraction is
   the last fairness step, unlikely to close a 0.1 gap.
@@ -1993,6 +2004,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-11-29 | login | a_vs_d3.py on the Granite runs: A - Granite causal +0.144 [+0.124, +0.168] (tile), +0.076 [+0.061, +0.085] (strict); Granite >= A in 0 % / 11.4 % of cells. A - D3 on the strict subset: causal +0.037 [+0.025, +0.047], D3 >= A 28.6 % (full set: +0.022, 34.3 %) |
 | 2026-11-29 | 116748 amp_cv, granite robust | Amplitude CV metric: every arm passes at E1 (0.986-0.988); the earlier A/D/D3 fails were the probe. B/C still fail rel_distance. Granite bootstrap (2024): tile delta vs A -0.196 (51/56 below 0, none above); strict -0.094 (13/56 below, none above). Stream 116713: 1,035 granules failed before the fix |
 | 2026-11-29 | 116713 | Bio-GO-SHIP stream: OLCI EFR granules FAILED "Shape of array too small to calculate a numerical gradient": the crop to pixels near a zone was 1 column wide where only the swath edge touches a member tile. Fix: `tiling3._min_span` widens crops to >= 3 rows/columns (crops already >= 3 unchanged, so no existing tile changes); `footprint_pairs` returns empty below 2 columns. Failed granules keep their raw file (status verified) and are retried at the start of every stream batch, so `git pull` is enough: each batch spawns fresh workers and records the commit then |
 | 2026-11-28 | login | a_vs_d3.py ✅: causal 70 cells, D3 >= A 34.3 %, mean A-D3 +0.0221, years 95 % [+0.0082, +0.0389]; all 280 cells 32.9 %, +0.0200 [+0.0138, +0.0262]. Between the rule's cases; D3 wins nmf_k5, A wins finer families. Decision log "A vs D3 on eDNA" |
