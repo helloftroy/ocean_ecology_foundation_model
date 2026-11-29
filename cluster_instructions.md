@@ -208,7 +208,7 @@ If `--gres=none` is refused, use `--gres=gpu:a100_1g.10gb:1`. Paste back
 `grep -A80 "Median test R" logs/oefm_granite_<v>_<id>.out | head -90` and
 `grep -A60 "Test-year rotation" logs/oefm_granite_<v>_<id>.out | head -70` for each.
 
-**I3. A vs D3 on eDNA: the 2.11 rule (2026-11-28)** ▶️. Your rule: over all eDNA family x test-year
+**I3. A vs D3 on eDNA: the 2.11 rule (2026-11-28)** ✅ run: A ahead on eDNA by ~0.02 R^2, interval excludes 0, A wins 66 % of causal cells (between the rule's cases; decision log "A vs D3 on eDNA"). Decision: yours. Your rule: over all eDNA family x test-year
 cells, if D3 >= A in roughly half or more -> tied on eDNA -> D3 (it wins silicate, coarse communities,
 the amplitude test and stage-2 fit); if A wins clearly (>= 70 % of cells, paired interval on the mean
 A - D3 excluding 0) -> A is the better eDNA model. From the 116711 log (years better than A): D3 beats A in
@@ -1093,6 +1093,33 @@ reliable gain; most intervals include 0. D3 16S causal is worse with PACE (-0.12
 5. PACE adds no measurable skill in any run yet (138 PACE-era eDNA samples, 3 cruises).
 6. 2.11 (A vs D3 for stage 2) is your decision.
 
+### A vs D3 on eDNA (scripts/a_vs_d3.py on eval_stage1_5/robust_rotate.csv, 2026-11-28)
+
+Test years 2020-2024; cells = dataset x family x window x test year; median R^2, seq covariates, PACE visible.
+
+| scope | cells | D3 >= A | mean A - D3 | 95 % cells | 95 % years |
+|---|---|---|---|---|---|
+| all windows, both markers | 280 | 32.9 % | +0.0200 | [+0.0144, +0.0254] | [+0.0138, +0.0262] |
+| causal | 70 | 34.3 % | +0.0221 | [+0.0107, +0.0336] | [+0.0082, +0.0389] |
+| retro | 70 | 30.0 % | +0.0261 | [+0.0159, +0.0369] | [+0.0182, +0.0358] |
+| retro1 | 70 | 32.9 % | +0.0107 | [-0.0013, +0.0228] | [+0.0023, +0.0191] |
+| retro3 | 70 | 34.3 % | +0.0210 | [+0.0110, +0.0312] | [+0.0123, +0.0341] |
+| 16S causal / retro / retro1 / retro3 | 35 each | 22.9 / 28.6 / 25.7 / 28.6 % | +0.0321 / +0.0366 / +0.0212 / +0.0261 | all exclude 0 | all exclude 0 |
+| 18S causal / retro / retro1 / retro3 | 35 each | 45.7 / 31.4 / 40.0 / 40.0 % | +0.0121 / +0.0156 / +0.0003 / +0.0160 | causal, retro1 include 0 | causal [-0.0098, +0.0341], retro1 [-0.0110, +0.0101] include 0 |
+
+Per family (mean A - D3 over 4 windows x 5 years; cells with D3 >= A of 20): 16S nmf_k5 -0.0265 (14),
+nmf_k10 +0.0264 (7), nmf_k15 +0.0330 (6), nmf_k20 +0.0506 (0), pc +0.0746 (1), phyto +0.0307 (4),
+taxon +0.0139 (5); 18S nmf_k5 -0.0236 (15), nmf_k10 +0.0263 (7), nmf_k15 +0.0184 (8), nmf_k20 +0.0206 (4),
+pc +0.0067 (9), phyto +0.0222 (5), taxon +0.0064 (7).
+
+- Neither case of the rule: A wins 66 % (causal) / 67 % (all), below 70 %, but the year interval
+  excludes 0 in every pooled scope. A's eDNA lead is real and small (~0.02 R^2 on family medians of
+  ~0.2-0.7), carried by 16S; on 18S the two are tied in causal and retro1.
+- The split is by resolution: D3 wins the coarsest communities (nmf_k5, both markers, 14-15 of 20
+  cells); A wins finer structure (nmf_k20, 16S pc, phyto). D3's other wins (silicate, coarse
+  communities, amplitude on real data, stage-2 fit) stand.
+- One seed per arm; the D5 (nu 0.5) evaluation reruns this comparison.
+
 ### Granite benchmark (jobs 116743 tile / 116744 strict, 2026-11-28): Granite does not beat our runs
 
 Same eDNA targets, splits, ridge probe and sequencing covariates; median test R^2 per family, PACE visible.
@@ -1954,6 +1981,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-11-28 | login | a_vs_d3.py ✅: causal 70 cells, D3 >= A 34.3 %, mean A-D3 +0.0221, years 95 % [+0.0082, +0.0389]; all 280 cells 32.9 %, +0.0200 [+0.0138, +0.0262]. Between the rule's cases; D3 wins nmf_k5, A wins finer families. Decision log "A vs D3 on eDNA" |
 | 2026-11-28 | laptop | A vs D3 from the 116711 rotation log: D3 > A in 92 of 280 eDNA cells (33 %), between the rule's two cases; `scripts/a_vs_d3.py` for the intervals (I3). Amplitude: features present in the tokenizer; synthetic E1 probe overfits (blue/green R^2 -1.55 A, -0.72 D3), CV-ridge metric added (I4). nu 0.5 run planned (I4) |
 | 2026-11-28 | 116743 / 116744 (robust) | Robustness step ❌ "probes: no embeddings for window": --embeddings-from / --extra-features not passed to the module robust.py imports under `python -m`. Fixed (evaluate.main sets them on oefm.model.evaluate too; test runs it via `python -m`). Rerun `--steps robust` for both. Spearman added to the decision log |
 | 2026-11-28 | 116743 / 116744 | Granite I2 probes ✅ (tile / strict): Granite below stage1_A/e1 in 111 of 112 eDNA cells; retro3 family means 16S 0.249 vs 0.456 (tile), 0.319 vs 0.413 (strict); 18S 0.124 vs 0.351, 0.191 vs 0.302. See decision log "Granite benchmark". Rotation table not in the log yet |
