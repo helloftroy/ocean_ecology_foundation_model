@@ -248,6 +248,24 @@ class TestMatchedFiles(unittest.TestCase):
                 else:
                     os.environ["OEFM_DATA_ROOT"] = old
 
+    def test_options_reach_robust_under_python_m(self):
+        """`python -m oefm.model.evaluate` runs the file as __main__; robust.py imports
+        oefm.model.evaluate. --embeddings-from must reach that module (jobs 116743/116744)."""
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "runs" / "eval_src").mkdir(parents=True)
+            np.savez(Path(d) / "runs" / "eval_src" / "embeddings_causal_visible.npz", key=np.array(["a"]))
+            env = {**os.environ, "OEFM_DATA_ROOT": d, "KMP_DUPLICATE_LIB_OK": "TRUE",
+                   "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+            r = subprocess.run([sys.executable, "-m", "oefm.model.evaluate", "--tag", "t", "--embeddings-from", "src",
+                                "--steps", "robust", "--robust", "rotate", "--windows", "causal", "--pace", "visible"],
+                               env=env, capture_output=True, text=True, timeout=300)
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            self.assertNotIn("no embeddings for window", r.stdout + r.stderr)
+
 
 class TestEvaluate(unittest.TestCase):
     def test_end_to_end(self):

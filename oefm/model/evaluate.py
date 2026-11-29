@@ -60,6 +60,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import time
 import warnings
 from datetime import datetime
@@ -872,6 +873,15 @@ def main(argv=None) -> None:
     global EMB_DIR
     EXTRA_FEATURES[:] = [Path(p) for p in args.extra_features]
     EMB_DIR = cfg.data_root / "runs" / f"eval_{args.embeddings_from}" if args.embeddings_from else None
+    # under `python -m oefm.model.evaluate` this file runs as __main__, while robust.py / focused.py
+    # import oefm.model.evaluate: a second module object. Set the options there too, or the robustness
+    # step sees no --embeddings-from / --extra-features (jobs 116743/116744: "no embeddings for window").
+    import importlib
+
+    _mod = importlib.import_module("oefm.model.evaluate")
+    if _mod is not sys.modules[__name__]:
+        _mod.EXTRA_FEATURES[:] = EXTRA_FEATURES
+        _mod.EMB_DIR = EMB_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     models, tcfg = [], None

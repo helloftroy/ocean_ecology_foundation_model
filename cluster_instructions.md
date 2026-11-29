@@ -1075,6 +1075,15 @@ Mean over the 7 eDNA families (nmf_k5/10/15/20, pc, phyto, taxon), retro3 window
 - Granite beats raw reflectance and meta almost everywhere, and the B / C arms on many families.
 - The strict subset helps Granite (16S mean 0.249 -> 0.319) and costs us (A/e1 0.456 -> 0.413),
   but the gap stays ~0.1 R^2 (16S) and ~0.11 (18S). The strict test set is 82 samples (47 with PACE).
+- Spearman (family mean, retro3; from the copied probes_summary.csv): tile 16S Granite 0.573 vs
+  A/e1 0.665, D3/e1 0.633; 18S 0.525 vs 0.608, 0.588; Granite above A/e1 in 0 of 56 cells. Strict
+  16S 0.592 vs 0.614, 0.585; 18S 0.544 vs 0.577, 0.542; Granite above A/e1 in 3 of 56. On the strict
+  subset Granite's ranking skill is close to A and level with D3, so the bootstrap intervals decide
+  whether A's lead there is real.
+- The robustness step (rotation, bootstrap) did not run in 116743/116744: under `python -m` the
+  options --embeddings-from / --extra-features were set only on `__main__`, not on the
+  `oefm.model.evaluate` module robust.py imports ("probes: no embeddings for window ..."). Fixed;
+  rerun with `--steps robust` only.
 - Conclusion: the benchmark gives no reason to stop this training. Remaining caveat: Granite is
   scored on its own tile choice (whole 12.6 km tile mean-pooled); a sample-centred re-extraction is
   the last fairness step, unlikely to close a 0.1 gap.
@@ -1905,6 +1914,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-11-28 | 116743 / 116744 (robust) | Robustness step ❌ "probes: no embeddings for window": --embeddings-from / --extra-features not passed to the module robust.py imports under `python -m`. Fixed (evaluate.main sets them on oefm.model.evaluate too; test runs it via `python -m`). Rerun `--steps robust` for both. Spearman added to the decision log |
 | 2026-11-28 | 116743 / 116744 | Granite I2 probes ✅ (tile / strict): Granite below stage1_A/e1 in 111 of 112 eDNA cells; retro3 family means 16S 0.249 vs 0.456 (tile), 0.319 vs 0.413 (strict); 18S 0.124 vs 0.351, 0.191 vs 0.302. See decision log "Granite benchmark". Rotation table not in the log yet |
 | 2026-11-28 | 116741 / 116742 | Granite I2 (tile / strict) ❌ cancelled: the evalsets run that crashed (10:40) had already written `eval/matched/moana_matchups.csv.gz` (1,090 rows, `dataset` column edna_16S); the probes read every matched `*.csv.gz` and took it as a second edna_16S set in the retro windows (`probes edna_16S/retro: extra features granite/...: 240 of 1090`). 116711 predates the file, so step I is clean. Fix: `evaluate.matched_files` reads only `<dataset>.csv.gz` whose dataset column matches the name, logs anything else. Move the stray file aside and resubmit I2 |
 | 2026-11-28 | login | evalsets after the eclipse exclusion ✅: counts unchanged from 116353/116167: eDNA 16S/18S test 183 (PACE >= 1: 100, >= 2: 92), train 730; CRCP test 1,057 (1,027/995), train 1,961 (1,942 usable); MaxN test 616 (616/616), train 3,189 (2,821 usable); SFER test 465 (464 usable, 459/457), train 2,709 (2,433 usable; PACE 346/329). The excluded afternoon changed no sample's usability. Next: Granite jobs (I2) |
