@@ -130,6 +130,9 @@ def footprint_pairs(grid: TileGrid, x: np.ndarray, y: np.ndarray, trx: np.ndarra
                     cell_m: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(pixel flat index within the block, slot, weight) for every pixel-cell overlap of a row block."""
     nr, nc = x.shape
+    if nc < 2:   # no along-scan neighbour to measure the pixel spacing (callers crop to >= 3 columns)
+        e = np.zeros(0, "i8")
+        return e, e, np.zeros(0, "f4")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         sdx, sdy = np.gradient(x, axis=1), np.gradient(y, axis=1)

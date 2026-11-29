@@ -350,6 +350,20 @@ def tile_granule(args: tuple) -> dict[str, Any]:
     return res
 
 
+def _min_span(lo: int, hi: int, size: int, min_len: int = 3) -> slice:
+    """[lo, hi) widened symmetrically to >= min_len (within [0, size)). The crop to pixels near a
+    zone can be one column wide where only the swath edge touches a member tile (BioGO-SHIP stream
+    116713: OLCI EFR granules failed in footprint_pairs, "Shape of array too small to calculate a
+    numerical gradient"); the along-scan spacing needs neighbouring columns. Crops already >= 3 wide
+    are unchanged, so tiles written before this fix are unaffected."""
+    while hi - lo < min(min_len, size):
+        if lo > 0:
+            lo -= 1
+        if hi - lo < min(min_len, size) and hi < size:
+            hi += 1
+    return slice(lo, hi)
+
+
 def _tile_zone(cfg, sw, row, prod, pol, info, zone, lat_all, lon_all, n, nadir, t_row_all, t0, tsrc, root, code):
     fam = prod["family"]
     cm = C.TILE_M / n
@@ -376,7 +390,8 @@ def _tile_zone(cfg, sw, row, prod, pol, info, zone, lat_all, lon_all, n, nadir, 
             want = np.array([a * 1_000_003 + b for a, b in keyset], dtype="i8")
             near |= fin & np.isin(k, want)
     rr, cc = np.where(near)
-    rs, cs = slice(int(rr.min()), int(rr.max()) + 1), slice(int(cc.min()), int(cc.max()) + 1)
+    rs = _min_span(int(rr.min()), int(rr.max()) + 1, x_all.shape[0])
+    cs = _min_span(int(cc.min()), int(cc.max()) + 1, x_all.shape[1])
     slots_obj = ZoneSlots(zone, np.r_[mt[:, 0] - 1, mt[:, 0] + 1], np.r_[mt[:, 1] - 1, mt[:, 1] + 1], n)
     x, y = x_all[rs, cs], y_all[rs, cs]
     trx, try_ = _track_vectors(x, y)

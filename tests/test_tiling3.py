@@ -133,6 +133,21 @@ class TestCatalog(unittest.TestCase):
 
 
 @unittest.skipIf(netCDF4 is None, "processing dependencies not installed")
+class TestNarrowCrop(unittest.TestCase):
+    def test_min_span_and_one_column_block(self):
+        from oefm.tiling import footprint_pairs
+        from oefm.tiling3 import _min_span
+
+        self.assertEqual(_min_span(5, 6, 100), slice(4, 7))       # one column -> three
+        self.assertEqual(_min_span(0, 1, 100), slice(0, 3))       # at the swath edge
+        self.assertEqual(_min_span(99, 100, 100), slice(97, 100))
+        self.assertEqual(_min_span(10, 40, 100), slice(10, 40))   # wide crops unchanged
+        self.assertEqual(_min_span(0, 1, 2), slice(0, 2))         # swath narrower than 3
+        x = np.arange(4, dtype="f8")[:, None] * 300.0
+        p, sl, w = footprint_pairs(None, x, x, np.zeros(1), np.zeros(1), 1200.0)
+        self.assertEqual(p.size, 0)
+
+
 class TestTiling3(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
