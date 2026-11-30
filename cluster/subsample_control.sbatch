@@ -20,10 +20,12 @@
 set -euo pipefail
 export OEFM_ENV="${OEFM_GPU_ENV:-/scratch/ptolemy/users/${USER}/envs/oefm_gpu}"
 source "${SLURM_SUBMIT_DIR:-$(pwd)}/cluster/env.sh"
+RUNS="${RUNS:-stage1_A stage1_D3}"; EMB="${EMB:-stage1_5}"; PREFIX="${PREFIX:-subsample}"
+# D5: sbatch --account=191001-366746 --export=ALL,RUNS="stage1_A stage1_D5",EMB=stage1_6,PREFIX=subsample_d5 cluster/subsample_control.sbatch
 i=${SLURM_ARRAY_TASK_ID}
 if [ "$i" -ge 20 ]; then s=strict; else s=$(printf %02d "$i"); fi
-echo "Job started: $(date) | subset ${s}"
-python -m oefm.model.evaluate --runs stage1_A stage1_D3 --tag "subsample_${s}" --workers 8 \
-  --embeddings-from stage1_5 --extra-features "data/eval_external/subsample/rand_${s}.npz" \
+echo "Job started: $(date) | subset ${s} | runs ${RUNS} | embeddings ${EMB} | prefix ${PREFIX}"
+python -m oefm.model.evaluate --runs ${RUNS} --tag "${PREFIX}_${s}" --workers 8 \
+  --embeddings-from "${EMB}" --extra-features "data/eval_external/subsample/rand_${s}.npz" \
   --windows causal retro retro1 retro3 --steps robust --robust rotate --seq-covariates on
 echo "Job finished: $(date)"

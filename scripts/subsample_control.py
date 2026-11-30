@@ -13,6 +13,8 @@ keeps only samples where every feature set is finite, exactly how the Granite-st
 restricted. Index 'strict' uses the strict mask itself and must reproduce eval_granite_strict.
 
     python scripts/subsample_control.py make data/eval_external/granite_strict.npz data/eval_external/subsample --n 20
+    # D5 (after stage1_6): sbatch with RUNS='stage1_A stage1_D5',EMB=stage1_6,PREFIX=subsample_d5, then
+    #   summarise ... --prefix subsample_d5 --b stage1_D5/e1 --strict <eval_granite_strict6 rotate> --full <eval_stage1_6 rotate>
     python scripts/subsample_control.py summarise data/runs --n 20 \
         --strict data/runs/eval_granite_strict/robust_rotate.csv --full data/runs/eval_stage1_5/robust_rotate.csv
 """
@@ -95,7 +97,7 @@ def summarise(args) -> None:
     runs = Path(args.runs_dir)
     per, pooled = [], []
     for s in range(args.n):
-        f = runs / f"eval_subsample_{s:02d}" / "robust_rotate.csv"
+        f = runs / f"eval_{args.prefix}_{s:02d}" / "robust_rotate.csv"
         if not f.exists():
             print(f"  missing {f}")
             continue
@@ -110,7 +112,7 @@ def summarise(args) -> None:
     allw = pd.concat(pooled)
     ref_s = _ref(args.strict, args.a, args.b, args.n_boot)
     ref_f = _ref(args.full, args.a, args.b, args.n_boot)
-    chk = runs / "eval_subsample_strict" / "robust_rotate.csv"
+    chk = runs / f"eval_{args.prefix}_strict" / "robust_rotate.csv"
     ref_c = _ref(chk, args.a, args.b, args.n_boot)
     print(f"{len(per)} random subsets (strict size per year, no closeness filter); A = {args.a}, D3 = {args.b}")
     print(per.round(4).to_string(index=False))
@@ -138,7 +140,7 @@ def summarise(args) -> None:
                   f"random subsets with a lead >= strict: {above:.0%}")
     if ref_c and ref_s:
         dc = abs(ref_c["causal"]["mean"] - ref_s["causal"]["mean"])
-        print(f"\ncheck: strict re-run vs eval_granite_strict causal mean differs by {dc:.2e} "
+        print(f"\ncheck: strict re-run vs the --strict run, causal mean differs by {dc:.2e} "
               f"({'OK' if dc < 1e-6 else 'MISMATCH: the control setup differs from the strict run'})")
 
 
@@ -157,6 +159,7 @@ def main(argv=None) -> None:
     s.add_argument("--a", default="stage1_A/e1")
     s.add_argument("--b", default="stage1_D3/e1")
     s.add_argument("--n-boot", type=int, default=10000)
+    s.add_argument("--prefix", default="subsample", help="tag prefix of the runs (PREFIX in the sbatch)")
     args = ap.parse_args(argv)
     make(args) if args.cmd == "make" else summarise(args)
 

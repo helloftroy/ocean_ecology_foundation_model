@@ -253,7 +253,7 @@ coarse). Causal is the headline window; the four windows reuse the same years.
   D3 passes every amplitude criterion; no loss change for D5 (kappa stays 0.1). If not, add a brightness term
   (raise kappa) in the D5 run instead of a separate one.
 
-**I5. Sample-size control for A vs D3 on the strict subset (2026-11-29)** ▶️. On the strict subset A's
+**I5. Sample-size control for A vs D3 on the strict subset (2026-11-29)** ✅ size, not closeness (below). On the strict subset A's
 lead over D3 roughly doubles (causal +0.037 vs +0.022 on all 913). Two explanations: close matchups favour
 A, or fewer training samples favour A (~311 instead of ~730). `scripts/subsample_control.py` draws 20
 random subsets of the 913 events with the strict set's count in every year (2018: 4, 2020: 37, 2021: 70,
@@ -275,6 +275,14 @@ python scripts/subsample_control.py summarise data/runs --n 20 \
 ```
 If `--gres=none` is refused, edit the sbatch to `--gres=gpu:a100_1g.10gb:1`. Paste back the whole
 `summarise` output.
+✅ Result (2026-11-30): training-set size, not closeness. Random 393-event subsets give causal +0.0375
+[+0.0266, +0.0484] (strict +0.0374, full +0.0221); 101 % of the gap explained by size (decision log,
+"A vs D3 on eDNA"). For D5 after stage1_6 (and eval_granite_strict6, I4):
+```bash
+sbatch --account=191001-366746 --export=ALL,RUNS="stage1_A stage1_D5",EMB=stage1_6,PREFIX=subsample_d5 cluster/subsample_control.sbatch
+python scripts/subsample_control.py summarise data/runs --n 20 --prefix subsample_d5 --b stage1_D5/e1 \
+  --strict data/runs/eval_granite_strict6/robust_rotate.csv --full data/runs/eval_stage1_6/robust_rotate.csv
+```
 
 **J. Bio-GO-SHIP global benchmark (2026-11-23; runs alongside H on `service`)** ▶️. A downstream
 test outside Florida: the Granite / Bio-GO-SHIP metagenome benchmark (same samples, targets and
@@ -1154,6 +1162,26 @@ pc +0.0067 (9), phyto +0.0222 (5), taxon +0.0064 (7).
   nmf_k5 is the only one where D3 leads (-0.0086, 10 of 20). On tight matchups A's lead roughly doubles
   and meets the rule's "A wins clearly" case; on the full set it does not. Not separable here: close
   matchups favouring A's spectral detail vs the smaller training set favouring A.
+- **Separated (I5, 2026-11-30): it is the training-set size, not closeness.** 20 random subsets of the 913
+  events with the strict set's per-year counts (393; ~311 train per fold) and no closeness filter.
+  The strict re-run reproduced eval_granite_strict exactly (causal mean differs by 2.8e-17).
+
+  | causal (70 cells) | D3 >= A | mean A - D3 | years 95 % |
+  |---|---|---|---|
+  | full set (913) | 34.3 % | +0.0221 | [+0.0082, +0.0389] |
+  | strict subset (393) | 28.6 % | +0.0374 | [+0.0251, +0.0472] |
+  | random 393, mean of 20 seeds | 25.5 % | +0.0375 | [+0.0266, +0.0484] |
+
+  Seed-to-seed spread of the mean +0.0267 to +0.0504 (per seed +0.0255 to +0.0504; D3 >= A 18.6-34.3 %).
+  Size alone explains 101 % of the strict-vs-full gap; 50 % of random subsets have a lead >= strict.
+  All windows (280 cells): full 32.9 % / +0.0200; strict 21.4 % / +0.0425 [+0.0339, +0.0511]; random
+  22.8 % / +0.0409 [+0.0336, +0.0509], spread [+0.0331, +0.0524]; 93 % explained by size, 40 % >= strict.
+  Reading: close matchups add nothing beyond what any 393 events give. A's embedding is easier for a
+  ridge probe with few labels: its lead over D3 grows from ~0.02 (730 training samples) to ~0.04 (311).
+  This is a real advantage for downstream users with few labels. At this size A wins >= 70 % of causal
+  cells in 15 of 20 seeds (pooled year interval excludes 0), i.e. the rule's "A wins clearly" region.
+  The full-set result (between the rule's cases) is unchanged. Same control for D5 after stage1_6:
+  `PREFIX=subsample_d5` (I5).
 
 ### Granite benchmark (jobs 116743 tile / 116744 strict, 2026-11-28): Granite does not beat our runs
 
@@ -2027,6 +2055,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-11-30 | subsample array (21 tasks) | I5 ✅: random strict-size subsets reproduce the strict-subset lead: causal A - D3 +0.0375 [+0.0266, +0.0484] (strict +0.0374, full +0.0221), seed spread [+0.0267, +0.0504], D3 >= A 25.5 %; all windows +0.0409 (strict +0.0425). 101 % / 93 % of the gap is training-set size; closeness adds nothing. Strict re-run check exact (2.8e-17). `subsample_control` now takes RUNS / EMB / PREFIX for D5 |
 | 2026-11-30 | 116749 | train stage1_D5 (arm D, ν 0.5) ✅ 30,000 steps in 27.4 h, started 19:24 CST Nov 28, ended 22:50 CST Nov 29; follow-on 116750 cancelled itself. 39.0 seq/s, 34.5 GB peak, loader wait 0.08%. Last 10 records: pred 0.0044-0.0067 (per sensor 0.0017-0.0108), SIGReg 2.08-2.22, PACE residual 0.010-0.043, recon 0.34-0.52 (OLCI 0.57-0.93, PACE 0.12-0.90, MODIS 0.13-0.39, VIIRS 0.25-0.76), amp 0.0029-0.0037, total 0.28-0.37. Reconstruction is about the same as D3 (0.37-0.59) and D (0.37-0.55): the larger ν changes the weighting, not the reconstruction it reaches. Effective rank of E1 281 (D3 269, D 295; dipped to 148 at step 600, then rose steadily; no collapse). Next: the stage1_6 evaluation (I4) |
 | 2026-11-29 | – | Built the I5 sample-size control (`scripts/subsample_control.py`, `cluster/subsample_control.sbatch`): 20 random strict-size subsets (per-year counts matched) plus a strict re-run check; tests confirm the noise-column restriction reproduces the strict run row for row |
 | 2026-11-29 | login | a_vs_d3.py on the Granite runs: A - Granite causal +0.144 [+0.124, +0.168] (tile), +0.076 [+0.061, +0.085] (strict); Granite >= A in 0 % / 11.4 % of cells. A - D3 on the strict subset: causal +0.037 [+0.025, +0.047], D3 >= A 28.6 % (full set: +0.022, 34.3 %) |
