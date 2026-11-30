@@ -253,6 +253,29 @@ coarse). Causal is the headline window; the four windows reuse the same years.
   D3 passes every amplitude criterion; no loss change for D5 (kappa stays 0.1). If not, add a brightness term
   (raise kappa) in the D5 run instead of a separate one.
 
+**I5. Sample-size control for A vs D3 on the strict subset (2026-11-29)** ▶️. On the strict subset A's
+lead over D3 roughly doubles (causal +0.037 vs +0.022 on all 913). Two explanations: close matchups favour
+A, or fewer training samples favour A (~311 instead of ~730). `scripts/subsample_control.py` draws 20
+random subsets of the 913 events with the strict set's count in every year (2018: 4, 2020: 37, 2021: 70,
+2022: 83, 2023: 117, 2024: 82 = 393). Every test-year fold then has the strict run's train and test sizes,
+with no closeness filter (43 % of each subset is strict, as chance gives). Each subset is a one-column
+noise "extra feature" that is NaN outside the subset, the same mechanism that restricted the Granite-strict
+run. Task 20 uses the strict mask itself and must reproduce eval_granite_strict exactly (checked by
+`summarise`). Reading: if the lead stays near +0.022, it's the close-matchup effect; if it grows to ~+0.037,
+it's the sample-size effect (A is easier for a linear probe with few labels). CPU only, an array of 21
+tasks, minutes each:
+```bash
+git pull
+source /scratch/ptolemy/users/$USER/envs/oefm/bin/activate
+python scripts/subsample_control.py make data/eval_external/granite_strict.npz data/eval_external/subsample --n 20
+sbatch --account=191001-366746 cluster/subsample_control.sbatch
+# when all 21 are done:
+python scripts/subsample_control.py summarise data/runs --n 20 \
+  --strict data/runs/eval_granite_strict/robust_rotate.csv --full data/runs/eval_stage1_5/robust_rotate.csv
+```
+If `--gres=none` is refused, edit the sbatch to `--gres=gpu:a100_1g.10gb:1`. Paste back the whole
+`summarise` output.
+
 **J. Bio-GO-SHIP global benchmark (2026-11-23; runs alongside H on `service`)** ▶️. A downstream
 test outside Florida: the Granite / Bio-GO-SHIP metagenome benchmark (same samples, targets and
 protocol; instructions in `multimodal_seusmbol/instructions_agent_biogoship.md`). Decision log:
@@ -2004,6 +2027,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-11-29 | – | Built the I5 sample-size control (`scripts/subsample_control.py`, `cluster/subsample_control.sbatch`): 20 random strict-size subsets (per-year counts matched) plus a strict re-run check; tests confirm the noise-column restriction reproduces the strict run row for row |
 | 2026-11-29 | login | a_vs_d3.py on the Granite runs: A - Granite causal +0.144 [+0.124, +0.168] (tile), +0.076 [+0.061, +0.085] (strict); Granite >= A in 0 % / 11.4 % of cells. A - D3 on the strict subset: causal +0.037 [+0.025, +0.047], D3 >= A 28.6 % (full set: +0.022, 34.3 %) |
 | 2026-11-29 | 116748 amp_cv, granite robust | Amplitude CV metric: every arm passes at E1 (0.986-0.988); the earlier A/D/D3 fails were the probe. B/C still fail rel_distance. Granite bootstrap (2024): tile delta vs A -0.196 (51/56 below 0, none above); strict -0.094 (13/56 below, none above). Stream 116713: 1,035 granules failed before the fix |
 | 2026-11-29 | 116713 | Bio-GO-SHIP stream: OLCI EFR granules FAILED "Shape of array too small to calculate a numerical gradient": the crop to pixels near a zone was 1 column wide where only the swath edge touches a member tile. Fix: `tiling3._min_span` widens crops to >= 3 rows/columns (crops already >= 3 unchanged, so no existing tile changes); `footprint_pairs` returns empty below 2 columns. Failed granules keep their raw file (status verified) and are retried at the start of every stream batch, so `git pull` is enough: each batch spawns fresh workers and records the commit then |
