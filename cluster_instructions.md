@@ -222,7 +222,7 @@ Paste the whole output. Two intervals: `cells` (cells resampled as independent, 
 (whole test years resampled: families of one year share cruises, so this is the honest one; 5 years,
 coarse). Causal is the headline window; the four windows reuse the same years.
 
-**I4. Tuning before the global run: nu 0.5 and the amplitude test (2026-11-28)** ▶️.
+**I4. Tuning before the global run: nu 0.5 and the amplitude test (2026-11-28)** ▶️ D5 trained (116749, job history); next the stage1_6 evaluation below.
 - nu 0.5 (`stage1_D5`): D3 (nu 0.3) beat D (nu 0.1) on almost everything, so the trend may not have
   peaked. Same config and 30,000 steps (~28 h on 4 A100):
   ```bash
@@ -2027,6 +2027,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-11-30 | 116749 | train stage1_D5 (arm D, ν 0.5) ✅ 30,000 steps in 27.4 h, started 19:24 CST Nov 28, ended 22:50 CST Nov 29; follow-on 116750 cancelled itself. 39.0 seq/s, 34.5 GB peak, loader wait 0.08%. Last 10 records: pred 0.0044-0.0067 (per sensor 0.0017-0.0108), SIGReg 2.08-2.22, PACE residual 0.010-0.043, recon 0.34-0.52 (OLCI 0.57-0.93, PACE 0.12-0.90, MODIS 0.13-0.39, VIIRS 0.25-0.76), amp 0.0029-0.0037, total 0.28-0.37. Reconstruction is about the same as D3 (0.37-0.59) and D (0.37-0.55): the larger ν changes the weighting, not the reconstruction it reaches. Effective rank of E1 281 (D3 269, D 295; dipped to 148 at step 600, then rose steadily; no collapse). Next: the stage1_6 evaluation (I4) |
 | 2026-11-29 | – | Built the I5 sample-size control (`scripts/subsample_control.py`, `cluster/subsample_control.sbatch`): 20 random strict-size subsets (per-year counts matched) plus a strict re-run check; tests confirm the noise-column restriction reproduces the strict run row for row |
 | 2026-11-29 | login | a_vs_d3.py on the Granite runs: A - Granite causal +0.144 [+0.124, +0.168] (tile), +0.076 [+0.061, +0.085] (strict); Granite >= A in 0 % / 11.4 % of cells. A - D3 on the strict subset: causal +0.037 [+0.025, +0.047], D3 >= A 28.6 % (full set: +0.022, 34.3 %) |
 | 2026-11-29 | 116748 amp_cv, granite robust | Amplitude CV metric: every arm passes at E1 (0.986-0.988); the earlier A/D/D3 fails were the probe. B/C still fail rel_distance. Granite bootstrap (2024): tile delta vs A -0.196 (51/56 below 0, none above); strict -0.094 (13/56 below, none above). Stream 116713: 1,035 granules failed before the fix |
