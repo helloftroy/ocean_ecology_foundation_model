@@ -284,6 +284,66 @@ python scripts/subsample_control.py summarise data/runs --n 20 --prefix subsampl
   --full data/runs/eval_stage1_6/robust_rotate.csv
 ```
 
+**I6. Before choosing: seed noise, ν 0.7, and two pressure tests (2026-11-30)** ▶️. Your plan:
+(1) a second D5 seed, since A - D5 on the full set is only +0.004 and run-to-run noise is unknown;
+(2) D7 (ν 0.7) as the last point on the curve: it wins if it closes the fine-16S and few-label gaps without
+losing the coarse-community and silicate gains, otherwise stay with D5; (3) a where-and-when baseline;
+(4) repeated-station leakage.
+
+*Pressure tests now, on the stage1_6 embeddings (A, D3, D5), CPU only.* New in the probes (all datasets):
+`meta_rff` (random Fourier features of lat, lon and season at 0.05-2 degree scales: any smooth where x when
+pattern) and `site_season` (one-hot station + month + station x seasonal cycle: memorises repeated
+stations), next to the linear `meta`. New robust step `spatial` (eDNA, SFER): the same test years and test
+sets as the rotation, but each test sample is predicted by a probe that saw neither its year nor its site
+fold (5 folds). Three fold assignments: `randfold` (random samples: the control, same training size, sites
+shared), `siteout` (stations held out), `blockout` (0.5 degree blocks held out). The stations repeat:
+66 stations, 95 % of the 913 events at stations visited in >= 3 years.
+```bash
+git pull
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --job-name=oefm_pressure6 \
+  --export=ALL,RUNS="stage1_A stage1_D3 stage1_D5",TAG=pressure6,EXTRA="--embeddings-from stage1_6 --windows causal retro retro1 retro3 --steps robust --robust rotate spatial" cluster/evaluate.sbatch
+# when done (login node, seconds):
+python scripts/pressure_tests.py data/runs/eval_pressure6
+```
+Paste the whole `pressure_tests.py` output. Reading:
+- (3) "embedding - best baseline" per cell, with 95 % intervals resampling whole test years. Embeddings must
+  clearly beat the best of the three baselines (interval above 0, most cells).
+- (4) "drop to siteout" per feature set. `site_season` shows what pure site memorisation looks like (its
+  drop should be large). If the embeddings drop sharply too, the probes recognise sites; a small drop
+  (and embeddings still above the baselines under siteout / blockout) means they read ocean state.
+  On synthetic data a station-only embedding drops +0.51, an ocean-state embedding +0.02.
+
+*Training (GPU; the per-user GPU cap runs them one after the other, ~28 h each):*
+```bash
+sbatch --account=191001-366746 --export=ALL,ARM=D,NAME=stage1_D5s2,OVERRIDES="loss.nu=0.5 run.seed=20261113",CHAIN=1 cluster/train.sbatch
+sbatch --account=191001-366746 --export=ALL,ARM=D,NAME=stage1_D7,OVERRIDES="loss.nu=0.7",CHAIN=1 cluster/train.sbatch
+```
+`run.seed` changes the initialisation and the training-sample order only; the held-out tiles and periods
+come from `config/pilot.yaml` and stay the same. Check the first lines of each log show the overrides.
+
+*Then evaluate all four together (tag stage1_7, with the pressure tests), and the few-label control:*
+```bash
+sbatch --account=191001-366746 --export=ALL,RUNS="stage1_A stage1_D5 stage1_D5s2 stage1_D7",TAG=stage1_7,EXTRA="--windows causal retro retro1 retro3 seasonal --steps embed probes pace robust amplitude focused --robust rotate bootstrap pace_era retention spatial" cluster/evaluate.sbatch
+# after it (CPU array, reuses data/eval_external/subsample/):
+sbatch --account=191001-366746 --export=ALL,RUNS="stage1_A stage1_D5 stage1_D5s2 stage1_D7",EMB=stage1_7,PREFIX=subsample7 cluster/subsample_control.sbatch
+```
+Then (login node):
+```bash
+R=data/runs/eval_stage1_7/robust_rotate.csv
+python scripts/a_vs_d3.py $R --a stage1_D5/e1 --b stage1_D5s2/e1    # seed noise: D5 vs its repeat
+python scripts/a_vs_d3.py $R --b stage1_D5s2/e1                     # A - D5 (seed 2)
+python scripts/a_vs_d3.py $R --b stage1_D7/e1                       # A - D7
+for b in stage1_D5 stage1_D5s2 stage1_D7; do
+  python scripts/subsample_control.py summarise data/runs --n 20 --prefix subsample7 --b $b/e1 --full $R; done
+python scripts/pressure_tests.py data/runs/eval_stage1_7
+```
+and copy back `data/runs/eval_stage1_7/probes_summary.csv`, `robust_bootstrap.csv`, `robust_rotate.csv`,
+`robust_spatial.csv`; paste the amplitude table from the log. Seed noise reading: if D5 vs D5s2 differs by
+about as much as A vs D5 (+0.004 full set), the A / D5 tie is within run-to-run noise.
+D7 rule (yours): D7 wins if, against D5, it closes A's lead on the fine 16S families (16S pc, nmf_k20,
+phyto, taxon) and the few-label gap (subsample7, A - D7 vs A - D5), without losing nmf_k5 (both markers)
+or silicate (SFER si, all four windows above A). Otherwise D5.
+
 **J. Bio-GO-SHIP global benchmark (2026-11-23; runs alongside H on `service`)** ▶️. A downstream
 test outside Florida: the Granite / Bio-GO-SHIP metagenome benchmark (same samples, targets and
 protocol; instructions in `multimodal_seusmbol/instructions_agent_biogoship.md`). Decision log:
@@ -2099,6 +2159,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-11-30 | – | Built I6: where-and-when baselines `meta_rff` and `site_season` in every probe, robust step `spatial` (randfold / siteout / blockout, same test years as the rotation), `scripts/pressure_tests.py`; commands for the D5 second seed (`run.seed=20261113`) and D7 (ν 0.7) |
 | 2026-11-30 | 116818 log | D5 amplitude: e1 log_amplitude_r2_cv 0.987, rel_distance 0.592 / 0.367, blue/green cv 0.778 (best of A / D3 / D5): passes everything. Focused 18S phyto groups: D5 best embedding (causal -0.030 vs A -0.655, D3 -0.722), 3 cruises, wide intervals. Every measured criterion now favours D5 or ties; decision 2.11 is the user's |
 | 2026-11-30 | stage1_6 CSVs | D5 >= D3 in 61 of 81 e1 probe cells (mean +0.0196), >= A in 44 (+0.0102); 2024 bootstrap: D5 13 cells above A / 5 below (D3 8 / 13). D5 keeps silicate (4 of 4 windows above A) and CRCP fish gains and adds PO4; 16S finer families still favour A. Decision log "D5 beyond eDNA"; amplitude from the log pending |
 | 2026-11-30 | stage1_6 eval, subsample_d5 array | A vs D5 full set: causal D5 >= A 48.6 %, +0.0044 [-0.0062, +0.0204]; all windows 46.1 %, +0.0042 [+0.0016, +0.0068] -> tied by the rule (D3 was 34.3 %, +0.0221). Few labels: random 393 +0.0198 [+0.0131, +0.0278] (D3 +0.0375), strict +0.0310. eval_granite_strict6 never ran and is not needed (summarise now uses the strict re-run when --strict is absent). Waiting for the stage1_6 probe / amplitude / focused tables to compare D5 with D3 beyond eDNA |

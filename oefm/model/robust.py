@@ -37,6 +37,18 @@ retention  Does the embedding keep what its input had? Ridge from each feature s
            blue/green ratio log10(max(Rrs443, Rrs488) / Rrs547), the inputs of empirical
            chlorophyll. 5-fold cross-validation grouped by month over all evaluation samples
            (no labels involved). -> robust_retention.csv
+spatial    Repeated-station leakage (eDNA, SFER: the same stations every year, so the year rotation
+           keeps every test site in training). Same test years and test sets as `rotate`, but each
+           test sample is predicted by a probe that saw neither its year nor its site group: the
+           sites are split into 5 folds, and for test year y and fold f the probe is fitted on
+           (other years) x (other folds) and predicts (year y) x (fold f); year y is then scored on
+           all its samples (alpha chosen by CV grouped by site group). Three fold assignments:
+             randfold  samples assigned to folds at random: the control (training set ~20 % smaller,
+                       sites still shared)
+             siteout   stations (0.05 degree cells) assigned to folds: leave-site-out
+             blockout  0.5 degree blocks (~50 km) assigned to folds: neighbouring stations out too
+           randfold - siteout is the site effect at equal training size. -> robust_spatial.csv
+           (columns as robust_rotate.csv plus `split`)
 
 amplitude  (needs the models) The tokenizer test of the design document on trained weights, and
            the same at the E1 level: synthetic uniform scenes of one MODIS-band spectrum scaled by
@@ -52,10 +64,13 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .evaluate import (_metrics, fit_predict, probe_inputs, ridge_probe, sd_ratio, target_family,
-                       usable_targets)
+from .evaluate import (BASELINES, STATION_RES, _metrics, fit_predict, probe_inputs, ridge_probe, sd_ratio,
+                       station_of, target_family, usable_targets)
 
 MIN_PERIOD = 30          # labelled samples for a test year
+SPATIAL_K = 5            # spatial folds
+BLOCK_RES = 0.5          # degrees: spatial blocks (~50 km; 29 blocks for the 913 eDNA events)
+SPATIAL_DATASETS = ("edna", "sfer")   # repeated stations
 SD_MIN = 0.25            # test spread / training spread below which R^2 is left out of the median
 
 
@@ -180,7 +195,7 @@ def robustness(cfg, out_dir: Path, windows, steps=("rotate", "bootstrap", "pace_
                log=print) -> None:
     import pandas as pd
 
-    rot, boot, era = [], [], []
+    rot, boot, era, spat = [], [], [], []
     for window in windows:
         for inp in probe_inputs(cfg, out_dir, window, ["visible", "drop"], "on", log):
             ds, df, Y0, groups, common = inp["ds"], inp["df"], inp["Y"], inp["groups"], inp["common"]
@@ -221,6 +236,8 @@ def robustness(cfg, out_dir: Path, windows, steps=("rotate", "bootstrap", "pace_
                                         "test_periods": "+".join(sorted(off_periods)), "n_test": int(te.sum()),
                                         "n_groups_test": len(set(groups[te])), "n_boot": n_boot},
                                        point, boots, ref, lambda f: "auc_mean" if f in binfam else "r2_median")
+            if "spatial" in steps and ds.startswith(SPATIAL_DATASETS):
+                spat += _spatial(inp, window, cov, C, feats, per, min_period, log)
             log(f"robust {ds}/{window}: test periods {sorted(set(per[common]))} (official {sorted(off_periods)})")
             # --- PACE era: visible vs dropped where the probe trains on PACE-era samples too
             if "pace_era" in steps and "drop" in inp["n_pace"]:
@@ -233,12 +250,81 @@ def robustness(cfg, out_dir: Path, windows, steps=("rotate", "bootstrap", "pace_
         b = pd.DataFrame(boot)
         b.to_csv(out_dir / "robust_bootstrap.csv", index=False)
         _print_boot(b, ref, log)
+    if spat:
+        sp = pd.DataFrame(spat)
+        sp.to_csv(out_dir / "robust_spatial.csv", index=False)
+        _print_spatial(sp, log)
     if era:
         e = pd.DataFrame(era)
         e.to_csv(out_dir / "robust_pace_era.csv", index=False)
         _print_era(e, log)
     if "retention" in steps:
         retention(out_dir, windows, log=log)
+
+
+def spatial_folds(lat, lon, mode: str, k: int = SPATIAL_K, seed: int = 20261130) -> np.ndarray:
+    """Fold per sample. randfold: samples at random; siteout / blockout: whole stations / 0.5 degree
+    blocks, shuffled and filled greedily (largest first) so folds hold similar sample counts."""
+    rng = np.random.default_rng(seed)
+    if mode == "randfold":
+        return rng.permutation(np.arange(len(lat)) % k)
+    unit = station_of(lat, lon, STATION_RES if mode == "siteout" else BLOCK_RES)
+    us, cnt = np.unique(unit, return_counts=True)
+    order = rng.permutation(len(us))
+    order = order[np.argsort(-cnt[order], kind="stable")]
+    load, fold_of = np.zeros(k), {}
+    for i in order:
+        f = int(np.argmin(load))
+        fold_of[us[i]] = f
+        load[f] += cnt[i]
+    return np.array([fold_of[u] for u in unit])
+
+
+def _spatial(inp, window, cov, C, feats, per, min_period, log) -> list[dict]:
+    ds, df, Y0, common = inp["ds"], inp["df"], inp["Y"], inp["common"]
+    lat, lon = df["lat"].to_numpy(float), df["lon"].to_numpy(float)
+    station = station_of(lat, lon)
+    rows = []
+    for mode in ("randfold", "siteout", "blockout"):
+        fold = spatial_folds(lat, lon, mode)
+        cv_groups = (inp["groups"] if mode == "randfold"
+                     else station if mode == "siteout" else station_of(lat, lon, BLOCK_RES))
+        for y in sorted(set(per[common])):
+            tr_all, te = common & (per != y), common & (per == y)
+            if te.sum() < min_period or tr_all.sum() < 20:
+                continue
+            ok_t = usable_targets(Y0, tr_all)
+            tcols = [c for c, o in zip(inp["tcols"], ok_t) if o]
+            Y = Y0[:, ok_t]
+            keep = sd_ratio(Y, tr_all, te) >= SD_MIN
+            P = {n: np.full(Y.shape, np.nan) for n in feats}
+            seen = np.zeros(len(df), bool)
+            for f in range(SPATIAL_K):
+                tf, ef = tr_all & (fold != f), te & (fold == f)
+                if ef.sum() == 0 or tf.sum() < 20:
+                    continue
+                seen[ef] = np.isin(station[ef], station[tf])
+                for name, X in feats.items():
+                    P[name][ef] = fit_predict(name, X, Y, tf, cv_groups, C)[0][ef]
+            for name, Pn in P.items():
+                for fam, sc in _family_scores(Y[te], Pn[te], keep, tcols).items():
+                    rows.append({"split": mode, "dataset": ds, "window": window, "covariates": cov,
+                                 "features": name, "test_period": y, "n_train": int(tr_all.sum()),
+                                 "n_test": int(te.sum()), "test_station_in_training": float(seen[te].mean()),
+                                 "family": fam, **sc})
+        log(f"robust spatial {ds}/{window}/{mode}: {len(set(fold))} folds")
+    return rows
+
+
+def _print_spatial(sp, log) -> None:
+    sp = sp.copy()
+    sp["value"] = sp["r2_median"].where(sp["r2_median"].notna(), sp["auc_mean"])
+    t = sp.groupby(["dataset", "window", "features", "split"])["value"].mean().unstack("split")
+    if {"randfold", "siteout"} <= set(t.columns):
+        t["site_effect"] = t["randfold"] - t["siteout"]
+    log("Repeated-station leakage: mean over test years and families of the family median R^2 (mean AUC "
+        "for presence); site_effect = randfold - siteout. Per year and family: robust_spatial.csv")
+    log(t.round(3).to_string())
 
 
 def _pace_era(inp, window, cov, C, n_boot, log) -> list[dict]:
@@ -267,7 +353,7 @@ def _pace_era(inp, window, cov, C, n_boot, log) -> list[dict]:
     ok_t = usable_targets(Y0, P_ok & ~te_all if mode == "split" else P_ok)
     tcols = [c for c, o in zip(inp["tcols"], ok_t) if o]
     Y = Y0[:, ok_t]
-    names = sorted({n for (n, p) in inp["fsets"] if n not in ("meta", "seq")})
+    names = sorted({n for (n, p) in inp["fsets"] if n not in ("seq",) + BASELINES})
     preds = {}
     for pace in ("visible", "drop"):
         for name in names:

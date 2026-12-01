@@ -484,6 +484,40 @@ EXTRA_FEATURES: list[Path] = []
 EMB_DIR: Path | None = None       # --embeddings-from TAG: read embeddings_*.npz of another evaluation
 
 
+BASELINES = ("meta", "meta_rff", "site_season")   # where-and-when only: no imagery
+STATION_RES = 0.05                                 # degrees: the eDNA / SFER stations are distinct at 0.01-0.05
+
+
+def station_of(lat: np.ndarray, lon: np.ndarray, res: float = STATION_RES) -> np.ndarray:
+    return np.array([f"{int(np.floor(a / res))}_{int(np.floor(o / res))}" for a, o in zip(lat, lon)])
+
+
+def where_when_baselines(lat: np.ndarray, lon: np.ndarray, doy: np.ndarray, n_per_scale: int = 128,
+                         seed: int = 20261130) -> tuple[np.ndarray, np.ndarray]:
+    """Location-and-season baselines (no imagery), stronger than the linear `meta`:
+    meta_rff     random Fourier features of (lat, lon, sin doy, cos doy) at length scales 0.05, 0.2,
+                 0.5 and 2 degrees (seasonal scale ~ the same share of the annual circle): a smooth
+                 nonlinear map of where x when, which ridge can fit to any station-season pattern
+    site_season  one-hot station (0.05 degree cell), one-hot month, and station x (sin, cos doy): a
+                 per-station mean and seasonal cycle, i.e. memorising repeated stations
+    Built from coordinates and dates only (no labels), so test rows are no leak."""
+    rng = np.random.default_rng(seed)
+    z = np.c_[lat, lon, np.sin(doy) * 2.0, np.cos(doy) * 2.0]   # 1 rad of season ~ 2 degrees
+    parts = []
+    for ell in (0.05, 0.2, 0.5, 2.0):
+        W = rng.normal(0, 1 / ell, (z.shape[1], n_per_scale))
+        b = rng.uniform(0, 2 * np.pi, n_per_scale)
+        parts.append(np.sqrt(2 / n_per_scale) * np.cos(z @ W + b))
+    rff = np.concatenate(parts, 1)
+    st = station_of(lat, lon)
+    us = sorted(set(st))
+    S = (st[:, None] == np.array(us)[None, :]).astype(float)
+    month = np.minimum((doy / (2 * np.pi) * 12).astype(int), 11)
+    M = (month[:, None] == np.arange(12)[None, :]).astype(float)
+    site_season = np.concatenate([S, M, S * np.sin(doy)[:, None], S * np.cos(doy)[:, None]], 1)
+    return rff, site_season
+
+
 def probe_inputs(cfg, out_dir: Path, window: str, paces, seq_covariates_mode: str = "both", log=print):
     """Per evaluation set (one window): features aligned to the labelled samples, targets and masks,
     shared by the probes and the robustness step. Yields dicts with: ds, df, fsets {(features,
@@ -513,9 +547,12 @@ def probe_inputs(cfg, out_dir: Path, window: str, paces, seq_covariates_mode: st
         t = pd.to_datetime(df["time_utc"], utc=True)
         doy = 2 * np.pi * t.dt.day_of_year.to_numpy() / 365.25
         meta = np.c_[df["lat"], df["lon"], np.sin(doy), np.cos(doy)]
+        rff, site_season = where_when_baselines(df["lat"].to_numpy(float), df["lon"].to_numpy(float), doy)
         fsets: dict[tuple[str, str], np.ndarray] = {}
         for pace, e in emb.items():
             fsets[("meta", pace)] = meta
+            fsets[("meta_rff", pace)] = rff
+            fsets[("site_season", pace)] = site_season
             fsets[("raw", pace)] = np.arcsinh(e["raw"][ix] / 5e-4)
             for k, v in e.items():
                 if "__" in k:
@@ -848,7 +885,7 @@ def main(argv=None) -> None:
     ap.add_argument("--steps", nargs="+", default=["embed", "probes", "pace"],
                     choices=["embed", "probes", "pace", "robust", "amplitude", "focused"])
     ap.add_argument("--robust", nargs="+", default=["rotate", "bootstrap", "pace_era", "retention"],
-                    choices=["rotate", "bootstrap", "pace_era", "retention"], help="parts of --steps robust")
+                    choices=["rotate", "bootstrap", "pace_era", "retention", "spatial"], help="parts of --steps robust")
     ap.add_argument("--focused", nargs="+", default=["phyto", "fish"], choices=["phyto", "fish"],
                     help="parts of --steps focused (oefm/model/focused.py)")
     ap.add_argument("--ref", default="stage1_A/e1", help="reference feature set for robustness differences")
