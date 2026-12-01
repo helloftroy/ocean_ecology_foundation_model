@@ -114,6 +114,9 @@ def summarise(args) -> None:
     ref_f = _ref(args.full, args.a, args.b, args.n_boot)
     chk = runs / f"eval_{args.prefix}_strict" / "robust_rotate.csv"
     ref_c = _ref(chk, args.a, args.b, args.n_boot)
+    check = bool(ref_s)
+    if not ref_s and ref_c:   # the strict re-run is the strict result (it reproduces it exactly)
+        ref_s = ref_c
     print(f"{len(per)} random subsets (strict size per year, no closeness filter); A = {args.a}, D3 = {args.b}")
     print(per.round(4).to_string(index=False))
     for scope in ("causal", "all"):
@@ -125,7 +128,7 @@ def summarise(args) -> None:
         print(f"\n{scope}{' windows ' + '+'.join(WINDOWS) if scope == 'all' else ''}:")
         if ref_f:
             print(_line("full set (913)", ref_f[scope]))
-        if ref_s:
+        if ref_s and check:
             print(_line("strict subset (393)", ref_s[scope]))
         if ref_c:
             print(_line("strict re-run (check)", ref_c[scope]))
@@ -138,7 +141,7 @@ def summarise(args) -> None:
             above = float((per[f"mean_{scope}"] >= ref_s[scope]["mean"]).mean())
             print(f"  share of the strict-vs-full gap explained by size alone: {frac:.0%}; "
                   f"random subsets with a lead >= strict: {above:.0%}")
-    if ref_c and ref_s:
+    if ref_c and check:
         dc = abs(ref_c["causal"]["mean"] - ref_s["causal"]["mean"])
         print(f"\ncheck: strict re-run vs the --strict run, causal mean differs by {dc:.2e} "
               f"({'OK' if dc < 1e-6 else 'MISMATCH: the control setup differs from the strict run'})")
