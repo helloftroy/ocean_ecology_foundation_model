@@ -1214,7 +1214,18 @@ pc +0.0067 (9), phyto +0.0222 (5), taxon +0.0064 (7).
   +0.056). Below A: 16S pc retro1 -0.094, 16S nmf_k10 retro1 -0.102, 16S phyto causal -0.067 and retro3
   -0.108, 16S taxon causal -0.053 (D3: 9 eDNA 16S cells below). Above A on eDNA: 16S nmf_k10 causal +0.063,
   18S nmf_k10 retro1 +0.059. Coarse communities (nmf_k5): D5 above D3 in 7 of 8 cells. Chl, fish presence
-  and MaxN level across A / D3 / D5. Amplitude and stage-2 fit for D5: from the stage1_6 log (pending).
+  and MaxN level across A / D3 / D5.
+- **D5 amplitude and PACE-era phytoplankton (job 116818, stage1_6 log).** Amplitude, A / D3 / D5: e1
+  log_amplitude_r2_cv 0.987 / 0.986 / 0.987 (all pass >= 0.95; the v1 alpha-1e-2 probe 0.926 / 0.944 / 0.940
+  fails all three, as before); rel_distance x0.5 0.388 / 0.599 / 0.592, x2 0.278 / 0.469 / 0.367 (all pass
+  > 0.05); log_blue_green_r2_cv 0.659 / 0.681 / 0.778 (D5 best; v1 -1.549 / -0.719 / -3.04). Token level
+  log_amplitude 0.988 for all; token rel_distance x0.5 0.865 / 0.179 / 0.199, x2 0.860 / 0.176 / 0.189 (pass).
+  D5 passes every amplitude criterion. Focused phytoplankton groups (PACE era, leave-one-cruise-out, n
+  46-50, 3 cruises; median R^2 [95 % within-cruise bootstrap], PACE visible): 18S causal A -0.655
+  [-0.97, -0.17], D3 -0.722, D5 -0.030 [-0.46, 0.17]; 18S retro A -0.363, D3 0.090, D5 0.145 [-0.15, 0.32];
+  18S retro3 A -0.362, D3 0.109, D5 0.153. 16S causal A 0.154 [-0.14, 0.34], D3 -0.049, D5 0.018; 16S retro
+  A 0.113, D3 0.168, D5 0.079. MOANA (16S) 0.333 causal / 0.562 retro beats every embedding. D5 is the
+  best embedding on 18S groups, but 3 cruises and wide intervals: weak evidence either way.
 
 ### Granite benchmark (jobs 116743 tile / 116744 strict, 2026-11-28): Granite does not beat our runs
 
@@ -2088,6 +2099,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-11-30 | 116818 log | D5 amplitude: e1 log_amplitude_r2_cv 0.987, rel_distance 0.592 / 0.367, blue/green cv 0.778 (best of A / D3 / D5): passes everything. Focused 18S phyto groups: D5 best embedding (causal -0.030 vs A -0.655, D3 -0.722), 3 cruises, wide intervals. Every measured criterion now favours D5 or ties; decision 2.11 is the user's |
 | 2026-11-30 | stage1_6 CSVs | D5 >= D3 in 61 of 81 e1 probe cells (mean +0.0196), >= A in 44 (+0.0102); 2024 bootstrap: D5 13 cells above A / 5 below (D3 8 / 13). D5 keeps silicate (4 of 4 windows above A) and CRCP fish gains and adds PO4; 16S finer families still favour A. Decision log "D5 beyond eDNA"; amplitude from the log pending |
 | 2026-11-30 | stage1_6 eval, subsample_d5 array | A vs D5 full set: causal D5 >= A 48.6 %, +0.0044 [-0.0062, +0.0204]; all windows 46.1 %, +0.0042 [+0.0016, +0.0068] -> tied by the rule (D3 was 34.3 %, +0.0221). Few labels: random 393 +0.0198 [+0.0131, +0.0278] (D3 +0.0375), strict +0.0310. eval_granite_strict6 never ran and is not needed (summarise now uses the strict re-run when --strict is absent). Waiting for the stage1_6 probe / amplitude / focused tables to compare D5 with D3 beyond eDNA |
 | 2026-11-30 | subsample array (21 tasks) | I5 ✅: random strict-size subsets reproduce the strict-subset lead: causal A - D3 +0.0375 [+0.0266, +0.0484] (strict +0.0374, full +0.0221), seed spread [+0.0267, +0.0504], D3 >= A 25.5 %; all windows +0.0409 (strict +0.0425). 101 % / 93 % of the gap is training-set size; closeness adds nothing. Strict re-run check exact (2.8e-17). `subsample_control` now takes RUNS / EMB / PREFIX for D5 |
