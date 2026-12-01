@@ -1202,6 +1202,19 @@ pc +0.0067 (9), phyto +0.0222 (5), taxon +0.0064 (7).
   [+0.0140, +0.0422], 28.2 %. Size explains 58 % (causal) / 79 % (all) of the strict-vs-full gap; 10 % / 15 %
   of random subsets reach the strict lead, so closeness may add a little for D5 (not clear at 20 seeds).
   Compared with D3 at the same size (+0.0375, 25.5 %), D5 halves A's few-labels lead but does not remove it.
+- **D5 beyond eDNA (eval_stage1_6 probes_summary.csv / robust_bootstrap.csv, official split, PACE
+  visible, sequencing covariates on eDNA; laptop copy eval_results/stage1_6/).** e1 cells, D5 >= D3 / D5 >= A
+  (mean D5 - D3 / D5 - A): all 81 cells 61 / 44 (+0.0196 / +0.0102); edna_16S 20 of 28 / 9 (+0.0224 /
+  -0.0169); edna_18S 21 of 28 / 17 (+0.0245 / +0.0110); fish_crcp 6 of 6 / 5 (+0.0156 / +0.0757);
+  fish_maxn 1 of 3 / 1 (-0.0005 / -0.0057); sfer 13 of 16 / 12 (+0.0111 / +0.0347).
+  Bootstrap vs A (1,000 within-cruise resamples, 95 % excluding 0): D5 13 cells above A, 5 below (D3: 8
+  above, 13 below). D5 keeps D3's gains: silicate above A in all four windows (causal +0.056, retro +0.053,
+  retro1 +0.074, retro3 +0.079; D3 3 of 4), CRCP fish abundance (log1p) +0.10 / +0.11 / +0.24 (causal / retro
+  / seasonal; D3 +0.09 / +0.06 / +0.22), NO3 retro1 +0.093; adds PO4 (causal +0.070, retro +0.041, retro3
+  +0.056). Below A: 16S pc retro1 -0.094, 16S nmf_k10 retro1 -0.102, 16S phyto causal -0.067 and retro3
+  -0.108, 16S taxon causal -0.053 (D3: 9 eDNA 16S cells below). Above A on eDNA: 16S nmf_k10 causal +0.063,
+  18S nmf_k10 retro1 +0.059. Coarse communities (nmf_k5): D5 above D3 in 7 of 8 cells. Chl, fish presence
+  and MaxN level across A / D3 / D5. Amplitude and stage-2 fit for D5: from the stage1_6 log (pending).
 
 ### Granite benchmark (jobs 116743 tile / 116744 strict, 2026-11-28): Granite does not beat our runs
 
@@ -2075,6 +2088,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-11-30 | stage1_6 CSVs | D5 >= D3 in 61 of 81 e1 probe cells (mean +0.0196), >= A in 44 (+0.0102); 2024 bootstrap: D5 13 cells above A / 5 below (D3 8 / 13). D5 keeps silicate (4 of 4 windows above A) and CRCP fish gains and adds PO4; 16S finer families still favour A. Decision log "D5 beyond eDNA"; amplitude from the log pending |
 | 2026-11-30 | stage1_6 eval, subsample_d5 array | A vs D5 full set: causal D5 >= A 48.6 %, +0.0044 [-0.0062, +0.0204]; all windows 46.1 %, +0.0042 [+0.0016, +0.0068] -> tied by the rule (D3 was 34.3 %, +0.0221). Few labels: random 393 +0.0198 [+0.0131, +0.0278] (D3 +0.0375), strict +0.0310. eval_granite_strict6 never ran and is not needed (summarise now uses the strict re-run when --strict is absent). Waiting for the stage1_6 probe / amplitude / focused tables to compare D5 with D3 beyond eDNA |
 | 2026-11-30 | subsample array (21 tasks) | I5 ✅: random strict-size subsets reproduce the strict-subset lead: causal A - D3 +0.0375 [+0.0266, +0.0484] (strict +0.0374, full +0.0221), seed spread [+0.0267, +0.0504], D3 >= A 25.5 %; all windows +0.0409 (strict +0.0425). 101 % / 93 % of the gap is training-set size; closeness adds nothing. Strict re-run check exact (2.8e-17). `subsample_control` now takes RUNS / EMB / PREFIX for D5 |
 | 2026-11-30 | 116749 | train stage1_D5 (arm D, ν 0.5) ✅ 30,000 steps in 27.4 h, started 19:24 CST Nov 28, ended 22:50 CST Nov 29; follow-on 116750 cancelled itself. 39.0 seq/s, 34.5 GB peak, loader wait 0.08%. Last 10 records: pred 0.0044-0.0067 (per sensor 0.0017-0.0108), SIGReg 2.08-2.22, PACE residual 0.010-0.043, recon 0.34-0.52 (OLCI 0.57-0.93, PACE 0.12-0.90, MODIS 0.13-0.39, VIIRS 0.25-0.76), amp 0.0029-0.0037, total 0.28-0.37. Reconstruction is about the same as D3 (0.37-0.59) and D (0.37-0.55): the larger ν changes the weighting, not the reconstruction it reaches. Effective rank of E1 281 (D3 269, D 295; dipped to 148 at step 600, then rose steadily; no collapse). Next: the stage1_6 evaluation (I4) |
