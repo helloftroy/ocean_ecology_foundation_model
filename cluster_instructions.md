@@ -1333,6 +1333,18 @@ headline for eDNA from here on. Why the D arms carry site identity is not tested
 reconstruction keeps fixed site-specific optical signals (e.g. bottom reflectance on the shallow Keys
 stations).
 
+- **Paired A - D5 on held-out sites (a_vs_d3.py --split, eval_pressure6/robust_spatial.csv, 2026-12-01).**
+  siteout: causal D5 >= A in 1.4 % of 70 cells, mean A - D5 +0.1003, years 95 % [+0.0927, +0.1088]; all
+  windows 2.9 % of 280, +0.0985 [+0.0898, +0.1087]; 16S causal +0.1168 [+0.1097, +0.1228] (0 %), 18S causal
+  +0.0838 [+0.0724, +0.0960] (2.9 %). blockout: causal 1.4 %, +0.0922 [+0.0828, +0.1041]; all windows 3.2 %,
+  +0.0908 [+0.0826, +0.1025]; 16S causal +0.1118, 18S causal +0.0726. Per family (siteout, mean over years x
+  windows; cells D5 >= A of 20): A leads in every family, including nmf_k5 (16S +0.122, 2; 18S +0.103, 0),
+  where D led under the rotation; largest 16S pc +0.151, 16S phyto +0.134; smallest 18S taxon +0.017 (3).
+  By the 2.11 rule applied on held-out sites: A wins clearly (>= 70 % of cells, year interval excludes 0),
+  in both splits and every window. D's coarse-community advantage under the rotation was site recognition.
+  Left for D on new sites: SFER nutrients (D5 0.212 vs A 0.173 siteout, pooled) and CRCP fish (not
+  site-tested; random survey units).
+
 ### Granite benchmark (jobs 116743 tile / 116744 strict, 2026-11-28): Granite does not beat our runs
 
 Same eDNA targets, splits, ridge probe and sequencing covariates; median test R^2 per family, PACE visible.
@@ -2205,6 +2217,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
 | 2026-12-01 | eval_pressure6 | Pressure tests: under the year rotation site_season (0.336) matches A (0.325) / D5 (0.320); on held-out stations site_season collapses (-0.033) and the embeddings keep A 0.265, D5 0.166, D3 0.132. Drop to siteout: A 16-18 %, D5 46-47 %, D3 54-58 %. A beats the best baseline on new sites by +0.172 [+0.150, +0.196] (99 % of cells), D5 +0.073. SFER: drops 15-27 %, D5 best on new sites. Decision log "Pressure tests" |
 | 2026-11-30 | – | Built I6: where-and-when baselines `meta_rff` and `site_season` in every probe, robust step `spatial` (randfold / siteout / blockout, same test years as the rotation), `scripts/pressure_tests.py`; commands for the D5 second seed (`run.seed=20261113`) and D7 (ν 0.7) |
 | 2026-11-30 | 116818 log | D5 amplitude: e1 log_amplitude_r2_cv 0.987, rel_distance 0.592 / 0.367, blue/green cv 0.778 (best of A / D3 / D5): passes everything. Focused 18S phyto groups: D5 best embedding (causal -0.030 vs A -0.655, D3 -0.722), 3 cruises, wide intervals. Every measured criterion now favours D5 or ties; decision 2.11 is the user's |
