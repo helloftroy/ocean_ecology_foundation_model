@@ -313,7 +313,7 @@ Paste the whole `pressure_tests.py` output. Reading:
   (and embeddings still above the baselines under siteout / blockout) means they read ocean state.
   On synthetic data a station-only embedding drops +0.51, an ocean-state embedding +0.02.
 
-*Training (GPU; the per-user GPU cap runs them one after the other, ~28 h each):*
+*Training (GPU; the per-user GPU cap runs them one after the other, ~28 h each):* (2026-12-01: D5s2 cancelled, D7 running; evaluation commands now in I7)
 ```bash
 sbatch --account=191001-366746 --export=ALL,ARM=D,NAME=stage1_D5s2,OVERRIDES="loss.nu=0.5 run.seed=20261113",CHAIN=1 cluster/train.sbatch
 sbatch --account=191001-366746 --export=ALL,ARM=D,NAME=stage1_D7,OVERRIDES="loss.nu=0.7",CHAIN=1 cluster/train.sbatch
@@ -343,6 +343,49 @@ about as much as A vs D5 (+0.004 full set), the A / D5 tie is within run-to-run 
 D7 rule (yours): D7 wins if, against D5, it closes A's lead on the fine 16S families (16S pc, nmf_k20,
 phyto, taxon) and the few-label gap (subsample7, A - D7 vs A - D5), without losing nmf_k5 (both markers)
 or silicate (SFER si, all four windows above A). Otherwise D5.
+
+**I7. Stage 2 with A, after the D7 check; sensor-identity test (2026-12-01)** ▶️. Your decision: A for
+stage 2, after D7 (ν 0.7) has finished and been checked. D5's second seed was cancelled (the held-out-site
+gap of +0.10 is far beyond run-to-run noise); D7 is training. Bio-GO-SHIP stays the real out-of-place,
+out-of-time test (no repeated stations to memorise), once its tiles are in.
+
+*Sensor-identity leakage, now (A, D3, D5; GPU for embedding, ~30-60 min).* Can a probe tell from E1 which
+sensor produced an observation? Matched same-tile same-day pairs of two products (<= 4 h apart, each
+product's best observation that day, valid share >= 0.3), each observation embedded alone, E1 at cells
+valid in both; per product pair a ridge classifier, out of fold with 5 folds grouped by tile.
+`paired_2afc` (same cell, same day: share where the classifier ranks the right observation higher) and
+`auc`: 0.5 = cannot tell. `dist_ratio`: sensor change / scene-to-scene change at E1. `raw` (Rrs on the
+MODIS bands) is the input control. Same-family pairs (VIIRS SNPP / NOAA-20 / NOAA-21, OLCI A / B) are the
+near-identical-instrument reference. OLCI passes ~3 h before the afternoon sensors (geometry + real change).
+```bash
+git pull
+sbatch --account=191001-366746 --export=ALL,RUNS="stage1_A stage1_D3 stage1_D5",TAG=sensor6,EXTRA="--steps sensor" cluster/evaluate.sbatch
+```
+Paste the table after "Sensor identity from E1" in the log, and copy back
+`data/runs/eval_sensor6/sensor_identity.csv`. Reading: E1 near 0.5 with raw well above 0.5 = the encoder
+removed what the input shows; E1 near 1 (and dist_ratio not small) = sensor artefacts survive.
+
+*D7 check, when training is done* (supersedes the stage1_7 commands in I6; GPU):
+```bash
+sbatch --account=191001-366746 --export=ALL,RUNS="stage1_A stage1_D5 stage1_D7",TAG=stage1_7,EXTRA="--windows causal retro retro1 retro3 seasonal --steps embed probes pace robust amplitude focused sensor --robust rotate bootstrap pace_era retention spatial" cluster/evaluate.sbatch
+# after it (CPU array; the same 20 random 393-event subsets):
+sbatch --account=191001-366746 --export=ALL,RUNS="stage1_A stage1_D5 stage1_D7",EMB=stage1_7,PREFIX=subsample7 cluster/subsample_control.sbatch
+```
+Then on the login node:
+```bash
+R=data/runs/eval_stage1_7
+python scripts/a_vs_d3.py $R/robust_spatial.csv --split siteout --b stage1_D7/e1                      # A - D7, new stations
+python scripts/a_vs_d3.py $R/robust_spatial.csv --split siteout --a stage1_D5/e1 --b stage1_D7/e1     # D5 - D7, new stations
+python scripts/a_vs_d3.py $R/robust_spatial.csv --split blockout --b stage1_D7/e1
+python scripts/a_vs_d3.py $R/robust_rotate.csv --b stage1_D7/e1                                       # A - D7, year rotation
+python scripts/pressure_tests.py $R
+python scripts/subsample_control.py summarise data/runs --n 20 --prefix subsample7 --b stage1_D7/e1 --full $R/robust_rotate.csv
+```
+Paste those outputs and the amplitude table from the log; copy back `probes_summary.csv`,
+`robust_bootstrap.csv`, `robust_spatial.csv` and `sensor_identity.csv` from `$R`. Your D7 rule, applied on
+held-out stations (the fair eDNA headline since the pressure tests): D7 wins only if it closes A's lead on
+new stations (fine 16S families and the few-label gap) without losing nmf_k5 or silicate; otherwise stage 2
+goes ahead with A.
 
 **J. Bio-GO-SHIP global benchmark (2026-11-23; runs alongside H on `service`)** ▶️. A downstream
 test outside Florida: the Granite / Bio-GO-SHIP metagenome benchmark (same samples, targets and
@@ -2217,6 +2260,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
 | 2026-12-01 | eval_pressure6 | Pressure tests: under the year rotation site_season (0.336) matches A (0.325) / D5 (0.320); on held-out stations site_season collapses (-0.033) and the embeddings keep A 0.265, D5 0.166, D3 0.132. Drop to siteout: A 16-18 %, D5 46-47 %, D3 54-58 %. A beats the best baseline on new sites by +0.172 [+0.150, +0.196] (99 % of cells), D5 +0.073. SFER: drops 15-27 %, D5 best on new sites. Decision log "Pressure tests" |
 | 2026-11-30 | – | Built I6: where-and-when baselines `meta_rff` and `site_season` in every probe, robust step `spatial` (randfold / siteout / blockout, same test years as the rotation), `scripts/pressure_tests.py`; commands for the D5 second seed (`run.seed=20261113`) and D7 (ν 0.7) |

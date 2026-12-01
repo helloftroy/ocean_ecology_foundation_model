@@ -50,6 +50,8 @@ pace    PACE spectral retention: anchors = PACE observations (retro window), the
 focused PACE-era phytoplankton groups (with the NASA MOANA baseline) and fish added value over
         habitat (Poisson ridge): oefm/model/focused.py. Not in the default steps.
 
+sensor  Sensor-identity leakage: can a probe tell from E1 which sensor made an observation? Matched
+        same-tile same-day pairs, each observation embedded alone: oefm/model/sensor_id.py.
 robust, amplitude   Test-year rotation, bootstrap intervals, PACE-era visible vs dropped, retention
         of input reflectance quantities; amplitude test on trained weights: oefm/model/robust.py.
         Not in the default steps.
@@ -883,7 +885,7 @@ def main(argv=None) -> None:
     ap.add_argument("--weights", default="final", help="final (falls back to checkpoint) | checkpoint | path")
     ap.add_argument("--tag", default="stage1")
     ap.add_argument("--steps", nargs="+", default=["embed", "probes", "pace"],
-                    choices=["embed", "probes", "pace", "robust", "amplitude", "focused"])
+                    choices=["embed", "probes", "pace", "robust", "amplitude", "focused", "sensor"])
     ap.add_argument("--robust", nargs="+", default=["rotate", "bootstrap", "pace_era", "retention"],
                     choices=["rotate", "bootstrap", "pace_era", "retention", "spatial"], help="parts of --steps robust")
     ap.add_argument("--focused", nargs="+", default=["phyto", "fish"], choices=["phyto", "fish"],
@@ -901,6 +903,8 @@ def main(argv=None) -> None:
                          "(off) or both (default)")
     ap.add_argument("--extra-features", nargs="*", default=[],
                     help="npz files of external features (key + '<model>/<variant>' arrays) added to the probes")
+    ap.add_argument("--sensor-pairs", type=int, default=400, help="--steps sensor: matched pairs per product pair")
+    ap.add_argument("--sensor-max-dt", type=float, default=4.0, help="--steps sensor: max hours between the two observations")
     ap.add_argument("--embeddings-from", default=None,
                     help="tag whose embeddings_*.npz the probes read (default: this tag)")
     args = ap.parse_args(argv)
@@ -922,7 +926,7 @@ def main(argv=None) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     models, tcfg = [], None
-    if {"embed", "pace", "amplitude"} & set(args.steps):
+    if {"embed", "pace", "amplitude", "sensor"} & set(args.steps):
         for r in args.runs:
             m, info = load_run(cfg, r, args.weights, device)
             models.append((m, info))
@@ -946,6 +950,10 @@ def main(argv=None) -> None:
         from .focused import focused
 
         focused(cfg, out_dir, args.windows, args.focused, n_boot=args.n_boot)
+    if "sensor" in args.steps:
+        from .sensor_id import sensor_identity
+
+        sensor_identity(cfg, models, out_dir, max_dt_hours=args.sensor_max_dt, n_per_pair=args.sensor_pairs)
 
 
 if __name__ == "__main__":
