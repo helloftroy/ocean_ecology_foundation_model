@@ -288,7 +288,7 @@ python scripts/subsample_control.py summarise data/runs --n 20 --prefix subsampl
 (1) a second D5 seed, since A - D5 on the full set is only +0.004 and run-to-run noise is unknown;
 (2) D7 (ν 0.7) as the last point on the curve: it wins if it closes the fine-16S and few-label gaps without
 losing the coarse-community and silicate gains, otherwise stay with D5; (3) a where-and-when baseline;
-(4) repeated-station leakage.
+(4) repeated-station leakage. ✅ (3)/(4) on stage1_6 (2026-12-01): the rotation partly measures site recognition, much more for the D arms (decision log "Pressure tests"); judge eDNA on siteout from here.
 
 *Pressure tests now, on the stage1_6 embeddings (A, D3, D5), CPU only.* New in the probes (all datasets):
 `meta_rff` (random Fourier features of lat, lon and season at 0.05-2 degree scales: any smooth where x when
@@ -1287,6 +1287,52 @@ pc +0.0067 (9), phyto +0.0222 (5), taxon +0.0064 (7).
   A 0.113, D3 0.168, D5 0.079. MOANA (16S) 0.333 causal / 0.562 retro beats every embedding. D5 is the
   best embedding on 18S groups, but 3 cruises and wide intervals: weak evidence either way.
 
+### Pressure tests (job eval_pressure6, 2026-12-01): the year rotation partly measures site recognition
+
+stage1_6 embeddings (A, D3, D5), windows causal / retro / retro1 / retro3, `scripts/pressure_tests.py`
+(means over cells pooled across windows and test years; 95 % intervals resample whole test years).
+
+**(3) Where-and-when baseline, year rotation (eDNA, 280 cells).** Best baseline per cell is `site_season`
+(per-station mean and seasonal cycle) in 276 of 280. Mean values: meta 0.072, meta_rff 0.193, site_season
+0.336, A 0.325, D3 0.305, D5 0.320. Embedding - best baseline: A -0.0118 [-0.0239, +0.0003] (wins 45.4 %),
+D3 -0.0318 [-0.0491, -0.0152] (38.9 %), D5 -0.0160 [-0.0285, -0.0007] (42.1 %). 16S causal: A +0.0066
+[-0.0270, +0.0348] (57.1 %), D3 -0.0255, D5 -0.0083. 18S causal: A -0.0285 [-0.0462, -0.0108], D3 -0.0406,
+D5 -0.0225 [-0.0345, -0.0113]. Under the year rotation no embedding beats memorising station + season.
+
+**(4) Repeated-station leakage.** Share of test samples whose station is in training: randfold 0.97,
+siteout 0.00, blockout 0.00. Mean value randfold / siteout / blockout and the drop to siteout (95 %):
+
+| | 16S randfold / siteout / blockout | drop to siteout | 18S randfold / siteout / blockout | drop to siteout |
+|---|---|---|---|---|
+| meta | 0.079 / 0.014 / -0.078 | +0.065 (83 %) | 0.063 / 0.008 / -0.068 | +0.055 (88 %) |
+| meta_rff | 0.215 / 0.112 / 0.032 | +0.103 (48 %) | 0.143 / 0.060 / 0.014 | +0.084 (58 %) |
+| site_season | 0.362 / -0.029 / -0.060 | +0.391 [+0.359, +0.439] (108 %) | 0.260 / -0.038 / -0.058 | +0.298 (114 %) |
+| A | 0.380 / 0.311 / 0.287 | +0.070 [+0.053, +0.081] (18 %) | 0.261 / 0.219 / 0.191 | +0.042 [+0.036, +0.047] (16 %) |
+| D3 | 0.347 / 0.161 / 0.145 | +0.186 [+0.166, +0.207] (54 %) | 0.244 / 0.103 / 0.075 | +0.141 [+0.128, +0.155] (58 %) |
+| D5 | 0.363 / 0.198 / 0.181 | +0.165 [+0.143, +0.186] (46 %) | 0.257 / 0.135 / 0.116 | +0.122 [+0.111, +0.135] (47 %) |
+
+Drop to blockout: A 16S +0.093 (25 %), 18S +0.070 (27 %); D3 +0.202 (58 %) / +0.168 (69 %); D5 +0.183 (50 %)
+/ +0.141 (55 %). SFER (nutrients + Chl) randfold / siteout / blockout: A 0.236 / 0.173 / 0.186 (drop
++0.063, 27 %), D3 0.238 / 0.196 / 0.169 (+0.042, 18 %), D5 0.250 / 0.212 / 0.189 (+0.038 [+0.024, +0.050],
+15 %); site_season 0.156 / -0.097 / -0.151, meta_rff 0.122 / -0.012 / 0.017.
+
+**(3) on held-out sites.** siteout means: meta 0.011, meta_rff 0.086, site_season -0.033, A 0.265, D3
+0.132, D5 0.166. Embedding - best baseline (all 280 eDNA cells): A +0.1719 [+0.1500, +0.1959] (wins
+99.3 %), D3 +0.0387 [+0.0098, +0.0686] (65.4 %), D5 +0.0734 [+0.0458, +0.1018] (78.6 %); 16S causal A
++0.199, D3 +0.053 [-0.004, +0.101], D5 +0.082; 18S causal A +0.161, D3 +0.049, D5 +0.078. blockout: A
++0.2065 [+0.1809, +0.2346] (100 %), D3 +0.0780 (81.8 %), D5 +0.1157 [+0.0828, +0.1487] (89.6 %).
+
+**Reading.** All three embeddings carry ocean information beyond where and when (they beat every baseline
+on held-out sites), but much of the D arms' eDNA score under the year rotation is site recognition: they
+lose about half of it when the station is new, A loses about a sixth. On new sites A leads D5 on eDNA by
+roughly +0.11 (16S) and +0.08 (18S) (pooled means; paired intervals pending: `a_vs_d3.py --split siteout`).
+On SFER nutrients the D arms keep their lead on new sites (D5 0.212 vs A 0.173 under siteout). D5
+generalises better than D3 (siteout 0.198 vs 0.161 on 16S), so ν is not simply trading generalisation for
+reconstruction. The 2.11 comparison so far (rotation) understated A on eDNA; leave-site-out is the fairer
+headline for eDNA from here on. Why the D arms carry site identity is not tested; one possibility is that
+reconstruction keeps fixed site-specific optical signals (e.g. bottom reflectance on the shallow Keys
+stations).
+
 ### Granite benchmark (jobs 116743 tile / 116744 strict, 2026-11-28): Granite does not beat our runs
 
 Same eDNA targets, splits, ridge probe and sequencing covariates; median test R^2 per family, PACE visible.
@@ -2159,6 +2205,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-01 | eval_pressure6 | Pressure tests: under the year rotation site_season (0.336) matches A (0.325) / D5 (0.320); on held-out stations site_season collapses (-0.033) and the embeddings keep A 0.265, D5 0.166, D3 0.132. Drop to siteout: A 16-18 %, D5 46-47 %, D3 54-58 %. A beats the best baseline on new sites by +0.172 [+0.150, +0.196] (99 % of cells), D5 +0.073. SFER: drops 15-27 %, D5 best on new sites. Decision log "Pressure tests" |
 | 2026-11-30 | – | Built I6: where-and-when baselines `meta_rff` and `site_season` in every probe, robust step `spatial` (randfold / siteout / blockout, same test years as the rotation), `scripts/pressure_tests.py`; commands for the D5 second seed (`run.seed=20261113`) and D7 (ν 0.7) |
 | 2026-11-30 | 116818 log | D5 amplitude: e1 log_amplitude_r2_cv 0.987, rel_distance 0.592 / 0.367, blue/green cv 0.778 (best of A / D3 / D5): passes everything. Focused 18S phyto groups: D5 best embedding (causal -0.030 vs A -0.655, D3 -0.722), 3 cruises, wide intervals. Every measured criterion now favours D5 or ties; decision 2.11 is the user's |
 | 2026-11-30 | stage1_6 CSVs | D5 >= D3 in 61 of 81 e1 probe cells (mean +0.0196), >= A in 44 (+0.0102); 2024 bootstrap: D5 13 cells above A / 5 below (D3 8 / 13). D5 keeps silicate (4 of 4 windows above A) and CRCP fish gains and adds PO4; 16S finer families still favour A. Decision log "D5 beyond eDNA"; amplitude from the log pending |

@@ -12,6 +12,7 @@ silicate, coarse communities, the amplitude test and stage-2 fit). A wins clearl
 interval excluding 0) -> A is the better eDNA model.
 
     python scripts/a_vs_d3.py path/to/robust_rotate.csv [--a stage1_A/e1] [--b stage1_D3/e1] [--n-boot 10000]
+    python scripts/a_vs_d3.py path/to/robust_spatial.csv --split siteout --b stage1_D5/e1   (held-out sites)
 """
 
 from __future__ import annotations
@@ -72,8 +73,15 @@ def main(argv=None) -> None:
     ap.add_argument("--a", default="stage1_A/e1")
     ap.add_argument("--b", default="stage1_D3/e1")
     ap.add_argument("--n-boot", type=int, default=10000)
+    ap.add_argument("--split", default=None, help="for robust_spatial.csv: randfold | siteout | blockout")
     args = ap.parse_args(argv)
-    w = cells(pd.read_csv(args.rotate_csv, dtype={"test_period": str}), args.a, args.b)
+    r = pd.read_csv(args.rotate_csv, dtype={"test_period": str})
+    if "split" in r:
+        if args.split is None:
+            raise SystemExit(f"{args.rotate_csv} has splits {sorted(r['split'].unique())}: pass --split")
+        r = r[r["split"] == args.split]
+        print(f"split: {args.split}")
+    w = cells(r, args.a, args.b)
     if w.empty:
         raise SystemExit(f"no eDNA cells with both {args.a} and {args.b}")
     print(f"test years: {sorted(w['test_period'].unique())}; windows: {sorted(w['window'].unique())}")
