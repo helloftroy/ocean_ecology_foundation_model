@@ -1388,6 +1388,31 @@ stations).
   Left for D on new sites: SFER nutrients (D5 0.212 vs A 0.173 siteout, pooled) and CRCP fish (not
   site-tested; random survey units).
 
+- **All five arms (eval_pressure5, stage1_5 embeddings, 2026-12-02).** A and D3 reproduce eval_pressure6
+  exactly (same embeddings). New: B (JEPA + SIGReg), C (B + PACE residual) and D (C + reconstruction ν 0.1).
+  Mean value randfold / siteout / blockout, drop to siteout:
+
+  | arm (reconstruction weight) | 16S | drop | 18S | drop | SFER |
+  |---|---|---|---|---|---|
+  | B (none) | 0.201 / -0.078 / -0.113 | +0.279 (139 %) | 0.145 / -0.066 / -0.105 | +0.212 (146 %) | 0.170 / -0.030 / -0.150 |
+  | C (none) | 0.208 / -0.048 / -0.077 | +0.257 (123 %) | 0.146 / -0.056 / -0.086 | +0.203 (139 %) | 0.180 / 0.052 / -0.042 |
+  | D (ν 0.1) | 0.342 / 0.156 / 0.127 | +0.186 (54 %) | 0.239 / 0.101 / 0.073 | +0.139 (58 %) | 0.251 / 0.207 / 0.178 |
+  | D3 (ν 0.3) | 0.347 / 0.161 / 0.145 | +0.186 (54 %) | 0.244 / 0.103 / 0.075 | +0.141 (58 %) | 0.238 / 0.196 / 0.169 |
+  | D5 (ν 0.5, pressure6) | 0.363 / 0.198 / 0.181 | +0.165 (46 %) | 0.257 / 0.135 / 0.116 | +0.122 (47 %) | 0.250 / 0.212 / 0.189 |
+  | A (reconstruction only) | 0.380 / 0.311 / 0.287 | +0.070 (18 %) | 0.261 / 0.219 / 0.191 | +0.042 (16 %) | 0.236 / 0.173 / 0.186 |
+
+  Embedding - best baseline under siteout (280 eDNA cells): B -0.1651 [-0.1969, -0.1397] (wins 2.5 %), C
+  -0.1453 [-0.1793, -0.1138] (3.2 %), D +0.0354 [+0.0026, +0.0683] (64.3 %); blockout B -0.1415 (3.6 %), C
+  -0.1139 (4.6 %), D +0.0679 [+0.0306, +0.1053] (76.1 %). Under the rotation B (0.189) and C (0.196) were
+  already at meta_rff (0.193) and far below site_season (0.336).
+  **Reading.** The pure JEPA arms carry no eDNA signal that transfers to a new station: on held-out sites they
+  score below zero, below even lat/lon/season (meta_rff 0.086), so their rotation score was site recognition
+  only. Transfer to new stations rises monotonically with the reconstruction weight (16S siteout: ν 0 -0.08,
+  0.1 0.156, 0.3 0.161, 0.5 0.198, A 0.311), i.e. what generalises comes from the reconstruction objective.
+  Expect D7 between D5 and A on new sites; this supports A for stage 2. SFER is the exception again: D (ν 0.1)
+  is best on new sites (siteout 0.207) and A lowest of the reconstruction arms (0.173), though A leads under
+  blockout over D3.
+
 ### Granite benchmark (jobs 116743 tile / 116744 strict, 2026-11-28): Granite does not beat our runs
 
 Same eDNA targets, splits, ridge probe and sequencing covariates; median test R^2 per family, PACE visible.
@@ -2262,6 +2287,7 @@ Newest first. Add a line when something notable happens.
 |---|---|---|
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
+| 2026-12-02 | eval_pressure5 | Pressure tests on all five stage1_5 arms. JEPA arms B / C collapse on new stations (16S siteout -0.078 / -0.048; below meta_rff, wins vs best baseline 2.5 % / 3.2 %): their rotation score was site recognition only. Transfer to new stations rises with reconstruction weight (16S siteout ν0 -0.08, ν0.1 0.156, ν0.3 0.161, ν0.5 0.198, A 0.311). SFER: D (ν 0.1) best on new sites 0.207. BioGO-SHIP K4: 49 % of files / ~59 % of 10.2 TB tiled (MODIS, OLCI-A/B done; PACE AOP 64 %; VIIRS x3 not started; 0 failed) |
 | 2026-12-01 | eval_pressure6 | Pressure tests: under the year rotation site_season (0.336) matches A (0.325) / D5 (0.320); on held-out stations site_season collapses (-0.033) and the embeddings keep A 0.265, D5 0.166, D3 0.132. Drop to siteout: A 16-18 %, D5 46-47 %, D3 54-58 %. A beats the best baseline on new sites by +0.172 [+0.150, +0.196] (99 % of cells), D5 +0.073. SFER: drops 15-27 %, D5 best on new sites. Decision log "Pressure tests" |
 | 2026-11-30 | – | Built I6: where-and-when baselines `meta_rff` and `site_season` in every probe, robust step `spatial` (randfold / siteout / blockout, same test years as the rotation), `scripts/pressure_tests.py`; commands for the D5 second seed (`run.seed=20261113`) and D7 (ν 0.7) |
 | 2026-11-30 | 116818 log | D5 amplitude: e1 log_amplitude_r2_cv 0.987, rel_distance 0.592 / 0.367, blue/green cv 0.778 (best of A / D3 / D5): passes everything. Focused 18S phyto groups: D5 best embedding (causal -0.030 vs A -0.655, D3 -0.722), 3 cruises, wide intervals. Every measured criterion now favours D5 or ties; decision 2.11 is the user's |
