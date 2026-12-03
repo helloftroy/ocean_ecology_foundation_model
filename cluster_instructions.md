@@ -344,7 +344,11 @@ D7 rule (yours): D7 wins if, against D5, it closes A's lead on the fine 16S fami
 phyto, taxon) and the few-label gap (subsample7, A - D7 vs A - D5), without losing nmf_k5 (both markers)
 or silicate (SFER si, all four windows above A). Otherwise D5.
 
-**I7. Stage 2 with A, after the D7 check; sensor-identity test (2026-12-01)** ▶️. Your decision: A for
+**I7. Stage 2 with A, after the D7 check; sensor-identity test (2026-12-01)** ✅ D7 checked (eval_stage1_7,
+2026-12-03): it does not close A's lead on new stations (A - D7 siteout causal +0.100, D7 >= A in 0 % of
+cells; D7 ties D5), so by your rule stage 2 goes ahead with A. Sensor identity: every arm's E1 tells the
+sensor apart almost perfectly, A most of all (decision log "Sensor identity"). subsample7 was not run and is
+no longer needed (D7 is not a candidate). Your decision: A for
 stage 2, after D7 (ν 0.7) has finished and been checked. D5's second seed was cancelled (the held-out-site
 gap of +0.10 is far beyond run-to-run noise); D7 is training. Bio-GO-SHIP stays the real out-of-place,
 out-of-time test (no repeated stations to memorise), once its tiles are in.
@@ -1413,6 +1417,54 @@ stations).
   is best on new sites (siteout 0.207) and A lowest of the reconstruction arms (0.173), though A leads under
   blockout over D3.
 
+### D7 (ν 0.7) check (eval_stage1_7, 2026-12-03): D7 = D5; A stays the stage-2 model
+
+`a_vs_d3.py` on eval_stage1_7 (a - b, 95 % intervals resampling test years; 280 eDNA cells, 70 causal).
+| comparison | split | b >= a (all / causal) | mean a - b all windows [years] | causal [years] |
+|---|---|---|---|---|
+| A - D7 | siteout | 2.5 % / 0.0 % | +0.0996 [+0.0933, +0.1059] | +0.1003 [+0.0876, +0.1130] |
+| A - D7 | blockout | 1.8 % / 0.0 % | +0.0947 [+0.0903, +0.1015] | +0.0959 [+0.0869, +0.1019] |
+| D5 - D7 | siteout | 46.1 % / 50.0 % | +0.0011 [-0.0039, +0.0061] | -0.0000 [-0.0073, +0.0068] |
+| A - D7 | year rotation | 42.1 % / 45.7 % | +0.0079 [+0.0032, +0.0124] | +0.0089 [-0.0016, +0.0219] |
+
+A - D7 siteout per family: A leads all 14 (16S nmf_k5 +0.127 with D7 >= A in 2 of 20 cells, pc +0.128,
+phyto +0.133, nmf_k20 +0.089, taxon +0.072; 18S nmf_k5 +0.123, taxon +0.018 with 4 of 20). D5 - D7 siteout
+per family: within +/-0.023 (largest 16S pc -0.023, D7 ahead in 16 of 20; 18S nmf_k5 +0.020, D5 ahead in
+18 of 20). Under the rotation A - D7 is the old picture (D7 ahead on nmf_k5: 16S -0.019, 18S -0.050).
+Pressure tests (pressure_tests.py): 16S randfold / siteout / blockout D7 0.363 / 0.202 / 0.182 (D5 0.363 /
+0.198 / 0.181), 18S 0.256 / 0.129 / 0.106 (D5 0.257 / 0.135 / 0.116); drop to siteout D7 44 % (16S), 50 %
+(18S). D7 - best baseline under siteout +0.0723 [+0.0490, +0.0957] (78.6 %; D5 +0.0734), blockout +0.1118
+(92.1 %). SFER D7 0.243 / 0.206 / 0.179 (D5 0.250 / 0.212 / 0.189). Amplitude (amplitude_check.csv): D7 token
+rel. distance x0.5 / x2 0.223 / 0.210 (D5 0.199 / 0.189, A 0.865 / 0.860); E1 0.582 / 0.486; log-amplitude
+R^2 cv E1 0.986, blue/green cv 0.518 (D5 0.778, A 0.659).
+**Reading.** Raising ν from 0.5 to 0.7 changed nothing on new stations: the reconstruction curve is flat
+between D3 and D7 on eDNA (16S siteout 0.161 / 0.198 / 0.202) and the jump is only to A (0.311). D7 fails your
+rule (does not close A's lead, fine families or otherwise). Stage 2 goes ahead with A.
+
+### Sensor identity (eval_stage1_7 sensor step, 2026-12-03): E1 tells the sensor apart; A amplifies the gap
+
+`sensor_identity.csv` (eval_results/stage1_7): 28 product pairs x 400 matched same-tile same-day pairs (180-198
+tiles each), up to 8 shared cells per pair, each observation embedded alone. Medians over pair groups
+(paired_2afc / auc / dist_ratio):
+| group | raw (input) | A | D5 | D7 |
+|---|---|---|---|---|
+| MODIS vs other (6 pairs) | 0.990 / 0.991 / 0.51 | 1.000 / 0.999 / 0.49 | 0.968 / 0.932 / 0.15 | 0.996 / 0.997 / 0.19 |
+| cross-family, no MODIS (15) | 0.998 / 0.999 / 0.57 | 0.999 / 0.999 / 0.56 | 0.973 / 0.944 / 0.17 | 0.995 / 0.993 / 0.20 |
+| same family (OLCI A/B, VIIRS x3; 4) | 0.924 / 0.870 / 0.37 | 0.892 / 0.863 / 0.49 | 0.807 / 0.728 / 0.15 | 0.813 / 0.758 / 0.16 |
+Selected pairs: MODIS-VIIRS-SNPP (dt 0.57 h) raw 0.997 / 0.66, A 0.999 / 0.45, D5 0.993 / 0.16. MODIS-OLCI-A
+(dt 3.4 h) raw 0.972 / 0.44, A 0.999 / 0.52, D5 0.897 / 0.14. OLCI-A - PACE AOP raw 0.885 / 0.37, A 0.996 /
+0.66. PACE AOP - VIIRS: A dist_ratio 0.64-0.68 vs raw 0.56-0.63. OLCI-A - OLCI-B raw 0.764, A 0.846, D5 0.857.
+VIIRS-NOAA-20 - SNPP raw 0.999, A 0.854, D5 0.763.
+**Reading.** No arm removes the sensor: a linear probe identifies the sensor from E1 of the same cell and day
+almost perfectly (2AFC >= 0.97 for every cross-family pair, all arms). The size of the shift differs: in A the
+sensor change is about half of the scene-to-scene change (dist_ratio 0.41-0.70), at or above the input's,
+and larger than the input for PACE and OLCI pairs; in D5 / D7 it is 0.12-0.33. So A carries the most sensor
+artefact, D5 the least. Caveats: the encoder sees the band set (wavelengths), so identity is in principle
+always available; high-dimensional linear separability can come from a small consistent offset, so
+dist_ratio, not AUC, is the size measure; MODIS-OLCI pairs include ~3.4 h of real change and different
+geometry. What this test does not show is downstream harm: whether a probe trained on mixed-sensor embeddings
+loses skill on MODIS-only embeddings (historical use). That needs a cross-sensor transfer test.
+
 ### Granite benchmark (jobs 116743 tile / 116744 strict, 2026-11-28): Granite does not beat our runs
 
 Same eDNA targets, splits, ridge probe and sequencing covariates; median test R^2 per family, PACE visible.
@@ -2287,6 +2339,7 @@ Newest first. Add a line when something notable happens.
 |---|---|---|
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
+| 2026-12-03 | eval_stage1_7 | D7 check: A - D7 siteout causal +0.100 [+0.088, +0.113] (D7 >= A 0 %), blockout +0.096; D5 - D7 siteout +0.001 [-0.004, +0.006] (tied); rotation A - D7 +0.008. D7 fails the rule: stage 2 with A. Sensor identity: E1 identifies the sensor in every arm (cross-family 2AFC A 0.999, D5 0.973, D7 0.995); sensor shift / scene shift A 0.49-0.56 (≈ input), D5 0.15-0.17, D7 0.19-0.20. Downstream (MODIS-only) harm not yet tested. a_vs_d3.py labels now name a and b |
 | 2026-12-02 | eval_pressure5 | Pressure tests on all five stage1_5 arms. JEPA arms B / C collapse on new stations (16S siteout -0.078 / -0.048; below meta_rff, wins vs best baseline 2.5 % / 3.2 %): their rotation score was site recognition only. Transfer to new stations rises with reconstruction weight (16S siteout ν0 -0.08, ν0.1 0.156, ν0.3 0.161, ν0.5 0.198, A 0.311). SFER: D (ν 0.1) best on new sites 0.207. BioGO-SHIP K4: 49 % of files / ~59 % of 10.2 TB tiled (MODIS, OLCI-A/B done; PACE AOP 64 %; VIIRS x3 not started; 0 failed) |
 | 2026-12-01 | eval_pressure6 | Pressure tests: under the year rotation site_season (0.336) matches A (0.325) / D5 (0.320); on held-out stations site_season collapses (-0.033) and the embeddings keep A 0.265, D5 0.166, D3 0.132. Drop to siteout: A 16-18 %, D5 46-47 %, D3 54-58 %. A beats the best baseline on new sites by +0.172 [+0.150, +0.196] (99 % of cells), D5 +0.073. SFER: drops 15-27 %, D5 best on new sites. Decision log "Pressure tests" |
 | 2026-11-30 | – | Built I6: where-and-when baselines `meta_rff` and `site_season` in every probe, robust step `spatial` (randfold / siteout / blockout, same test years as the rotation), `scripts/pressure_tests.py`; commands for the D5 second seed (`run.seed=20261113`) and D7 (ν 0.7) |

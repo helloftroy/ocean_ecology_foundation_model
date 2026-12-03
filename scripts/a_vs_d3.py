@@ -50,20 +50,20 @@ def report(w: pd.DataFrame, label: str, a: str, b: str, n_boot: int) -> dict:
     d = w["d"].to_numpy()
     share = float((w[b] >= w[a]).mean())
     ci = boot(d, w["test_period"].astype(str).to_numpy(), n_boot)
-    print(f"{label:28s} cells {len(w):4d}  {b} >= {a}: {share:6.1%}  mean A-D3 {d.mean():+.4f}  "
+    print(f"{label:28s} cells {len(w):4d}  {b} >= {a}: {share:6.1%}  mean a-b {d.mean():+.4f}  "
           f"95% cells [{ci['cells'][0]:+.4f}, {ci['cells'][1]:+.4f}]  years [{ci['years'][0]:+.4f}, {ci['years'][1]:+.4f}]")
     return {"label": label, "n": len(w), "share_b_ge_a": share, "mean_a_minus_b": float(d.mean()),
             "ci_cells": ci["cells"], "ci_years": ci["years"]}
 
 
-def verdict(s: dict) -> str:
+def verdict(s: dict, a: str = "A", b: str = "D3") -> str:
     a_share = 1 - s["share_b_ge_a"]
     if s["share_b_ge_a"] >= 0.45:
-        return "tied on eDNA (D3 wins ~half or more) -> D3 by the rule"
+        return f"tied on eDNA ({b} wins ~half or more) -> {b} by the rule"
     excl = s["ci_years"][0] > 0
     if a_share >= 0.70 and excl:
-        return "A wins clearly (>= 70 %, year interval excludes 0) -> A is the better eDNA model"
-    return (f"between the two cases: A wins {a_share:.0%} of cells, year interval "
+        return f"{a} wins clearly (>= 70 %, year interval excludes 0) -> {a} is the better eDNA model"
+    return (f"between the two cases: {a} wins {a_share:.0%} of cells, year interval "
             f"{'excludes' if excl else 'includes'} 0 -> not covered by the rule; your call")
 
 
@@ -84,19 +84,20 @@ def main(argv=None) -> None:
     w = cells(r, args.a, args.b)
     if w.empty:
         raise SystemExit(f"no eDNA cells with both {args.a} and {args.b}")
+    print(f"a = {args.a}, b = {args.b}")
     print(f"test years: {sorted(w['test_period'].unique())}; windows: {sorted(w['window'].unique())}")
     out = [report(w, "all windows, both markers", args.a, args.b, args.n_boot)]
     for win, g in w.groupby("window"):
         out.append(report(g, f"{win}, both markers", args.a, args.b, args.n_boot))
     for (ds, win), g in w.groupby(["dataset", "window"]):
         report(g, f"{ds} {win}", args.a, args.b, args.n_boot)
-    print("\nPer family (mean A-D3 over years and windows; years D3 >= A):")
-    f = w.groupby(["dataset", "family"]).agg(mean_a_minus_d3=("d", "mean"), d3_ge_a=("d", lambda x: int((x <= 0).sum())),
+    print(f"\nPer family (mean a-b over years and windows; cells b >= a):")
+    f = w.groupby(["dataset", "family"]).agg(mean_a_minus_b=("d", "mean"), b_ge_a=("d", lambda x: int((x <= 0).sum())),
                                              cells=("d", "size"))
     print(f.round(4).to_string())
     print("\nVerdict (rule of 2026-11-28; causal is the headline window, all windows pooled repeat the same years):")
     for s in [out[0]] + [o for o in out if o["label"].startswith("causal")]:
-        print(f"  {s['label']}: {verdict(s)}")
+        print(f"  {s['label']}: {verdict(s, args.a, args.b)}")
 
 
 if __name__ == "__main__":
