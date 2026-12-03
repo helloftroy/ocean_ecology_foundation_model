@@ -1505,6 +1505,48 @@ dist_ratio, not AUC, is the size measure; MODIS-OLCI pairs include ~3.4 h of rea
 geometry. What this test does not show is downstream harm: whether a probe trained on mixed-sensor embeddings
 loses skill on MODIS-only embeddings (historical use). That needs a cross-sensor transfer test.
 
+### MODIS-only transfer (eval_transfer7, 2026-12-04): the encoder harmonises sensors; A's eDNA lead survives
+
+`scripts/transfer_test.py` on robust_transfer.csv. Samples with both all-sensor and MODIS-only embeddings: eDNA
+causal 885, retro 880, retro1 418, retro3 713; SFER 2,832 / 2,733 / 1,235 / 2,169; CRCP 2,911 / 2,949; MaxN
+3,286 / 3,434. Means over cells (years 95 %). shift = modis_modis - all_modis; info = all_all - modis_modis.
+
+| split / set | features | all_all | all_modis | modis_modis | shift cost | info cost |
+|---|---|---|---|---|---|---|
+| rotate / eDNA | A | 0.317 | 0.274 | 0.296 | +0.022 [+0.011, +0.037] | +0.021 [+0.018, +0.023] |
+| | D5 | 0.303 | 0.262 | 0.278 | +0.016 [+0.010, +0.022] | +0.026 |
+| | A+D5 | 0.334 | 0.300 | 0.312 | +0.011 [+0.001, +0.022] | +0.022 |
+| | raw | 0.126 | -0.005 | 0.136 | +0.141 [+0.112, +0.168] | -0.010 |
+| siteout / eDNA | A | 0.255 | 0.202 | 0.231 | +0.030 [+0.011, +0.047] | +0.024 |
+| | D5 | 0.148 | 0.117 | 0.136 | +0.019 [+0.013, +0.026] | +0.012 |
+| | A+D5 | 0.234 | 0.199 | 0.216 | +0.017 [+0.006, +0.029] | +0.017 |
+| | raw | 0.103 | -0.090 | 0.104 | +0.194 [+0.143, +0.249] | -0.001 |
+| rotate / SFER | A | 0.205 | 0.180 | 0.201 | +0.021 [-0.009, +0.056] | +0.004 |
+| | D5 | 0.211 | 0.183 | 0.210 | +0.027 [+0.010, +0.047] | +0.001 |
+| | raw | 0.171 | -0.044 | 0.157 | +0.201 [+0.131, +0.276] | +0.014 |
+| siteout / SFER | A | 0.120 | 0.056 | 0.147 | +0.091 [+0.027, +0.170] | -0.028 [-0.063, +0.010] |
+| | D5 | 0.174 | 0.152 | 0.173 | +0.021 [+0.010, +0.033] | +0.001 |
+| | A+D5 | 0.156 | 0.123 | 0.172 | +0.049 [+0.009, +0.091] | -0.016 |
+| | raw | 0.162 | -0.154 | 0.142 | +0.297 [+0.202, +0.392] | +0.019 |
+| rotate / CRCP | A / D5 / A+D5 | 0.290 / 0.309 / 0.317 | 0.264 / 0.301 / 0.300 | 0.276 / 0.274 / 0.289 | A +0.013, D5 -0.027 | |
+| rotate / MaxN | A / D5 / A+D5 | 0.090 / 0.067 / 0.101 | 0.074 / 0.048 / 0.081 | 0.090 / 0.077 / 0.099 | A +0.015, D5 +0.029 | |
+
+A - D5: eDNA siteout all_all +0.107 [+0.100, +0.114] (D5 >= A 1 %), all_modis +0.084 [+0.072, +0.098] (6 %),
+modis_modis +0.095 [+0.082, +0.109] (4 %); eDNA rotate all_modis +0.012 [-0.002, +0.019]. SFER siteout all_all
+-0.055 [-0.092, -0.017], all_modis -0.096 [-0.200, -0.032] (64 %), modis_modis -0.026 [-0.076, +0.016].
+CRCP rotate all_modis -0.037 [-0.061, -0.002]; MaxN +0.026 [+0.010, +0.043]. eDNA siteout all_modis per family
+A / A+D5 / D5: nmf_k5 0.434 / 0.422 / 0.298, phyto 0.365 / 0.360 / 0.276, pc 0.074 / 0.080 / -0.016.
+**Reading.** (1) The encoder harmonises sensors: a probe trained on mixed-sensor inputs and applied to
+MODIS-only inputs loses 0.14-0.30 on raw reflectance but only 0.01-0.03 on the embeddings (eDNA), so the
+sensor identity found by the identity test is mostly a small offset, not a different representation.
+(2) A's eDNA lead survives MODIS-only use (+0.084 on new stations). (3) The exception is SFER on new stations:
+A's shift cost is +0.091 (wide interval) and D5's +0.021, matching A's larger sensor shift. Refitting the
+probe on MODIS-only embeddings removes it (A modis_modis 0.147 vs D5 0.173, interval includes 0). (4) The
+other sensors add little over MODIS alone for these labels (info cost <= 0.026). (5) A+D5 is best under the
+rotation (eDNA 0.334) but below A on new stations (0.234 vs 0.255): D5 adds site recognition, not transferable
+signal; paired intervals from concat7. Practical rule for A in historical use: fit probes on MODIS-only
+embeddings (or on both settings together, untested) rather than reusing a mixed-sensor probe.
+
 ### Granite benchmark (jobs 116743 tile / 116744 strict, 2026-11-28): Granite does not beat our runs
 
 Same eDNA targets, splits, ridge probe and sequencing covariates; median test R^2 per family, PACE visible.
@@ -2379,6 +2421,7 @@ Newest first. Add a line when something notable happens.
 |---|---|---|
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
+| 2026-12-04 | eval_transfer7 | MODIS-only transfer: shift cost (all-sensor probe on MODIS-only embeddings) eDNA A +0.022 / D5 +0.016 (rotate), +0.030 / +0.019 (siteout); raw +0.14 / +0.19. A - D5 eDNA siteout all_modis +0.084 [+0.072, +0.098]: A's lead survives. SFER siteout: A shift cost +0.091 [+0.027, +0.170], D5 +0.021; refitting on MODIS-only removes it. A+D5: rotation best, new stations below A (eDNA 0.234 vs 0.255). Decision log "MODIS-only transfer" |
 | 2026-12-03 | – | Built `--concat` (A + D5 joined E1), `--pace modis` (MODIS-only context) and `--robust transfer` (all_all / all_modis / modis_modis; scripts/transfer_test.py); a_vs_d3.py --datasets (SFER). Step I8. SFER held-out stations from eval_stage1_7 (A - D5, years 95 %): siteout Si -0.037 [-0.088, +0.010], Chl +0.014 [+0.004, +0.023], PO4 -0.096 (R^2 A -0.172, D5 -0.076), NO3 -0.039 (both < 0); blockout Si +0.006, Chl +0.036 [+0.023, +0.047]. D5's SFER lead on new sites is mostly less-negative PO4 |
 | 2026-12-03 | eval_stage1_7 | D7 check: A - D7 siteout causal +0.100 [+0.088, +0.113] (D7 >= A 0 %), blockout +0.096; D5 - D7 siteout +0.001 [-0.004, +0.006] (tied); rotation A - D7 +0.008. D7 fails the rule: stage 2 with A. Sensor identity: E1 identifies the sensor in every arm (cross-family 2AFC A 0.999, D5 0.973, D7 0.995); sensor shift / scene shift A 0.49-0.56 (≈ input), D5 0.15-0.17, D7 0.19-0.20. Downstream (MODIS-only) harm not yet tested. a_vs_d3.py labels now name a and b |
 | 2026-12-02 | eval_pressure5 | Pressure tests on all five stage1_5 arms. JEPA arms B / C collapse on new stations (16S siteout -0.078 / -0.048; below meta_rff, wins vs best baseline 2.5 % / 3.2 %): their rotation score was site recognition only. Transfer to new stations rises with reconstruction weight (16S siteout ν0 -0.08, ν0.1 0.156, ν0.3 0.161, ν0.5 0.198, A 0.311). SFER: D (ν 0.1) best on new sites 0.207. BioGO-SHIP K4: 49 % of files / ~59 % of 10.2 TB tiled (MODIS, OLCI-A/B done; PACE AOP 64 %; VIIRS x3 not started; 0 failed) |
