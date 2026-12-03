@@ -498,6 +498,10 @@ the global retrain (J5), with the retrained winner.
 *J5 (after 2.11).* Retrain the 2.11 winner on Florida + the Bio-GO-SHIP corridors, then rerun J4.
 Not built yet: a training set over two data roots, and normalisation statistics over both.
 
+**L. Stage 2 on A (2026-12-03)** ▶️ (decision log "Stage 2 on A"). L1 v3 loader (building) -> L2 A on v3,
+two seeds -> L3 MUR / physics and PISCES tiling into catalog_v1, P / N / PN code (during L2) -> L4 train P, N
+(two weights), PN -> L5 evaluate by the fixed rule.
+
 **K. Tiling v3: catalog_v1, download-tile-delete (2026-11-24)** ▶️ (decision log "Tiling v3").
 Built: `oefm/catalog.py` (catalog_v1: 196 zones, scale error ≤ 0.21 % in band zones, ≤ 0.86 % at the
 cap rims), `oefm/tiling3.py` (full swath, int16 at source scale, flag shares, clean mean in mixed
@@ -1005,6 +1009,34 @@ without re-downloading.
 ---
 
 ## Decision log
+
+### Stage 2 on A: P / N / PN (decided 2026-12-03, before any stage-2 result)
+**Your decisions.** Stage 2 builds on arm A (masked reconstruction). The design's stage-2 arms D / E / F are
+renamed **P** (physics input), **N** (nutrient decoder), **PN** (both): "D" is the stage-1.5 hybrid.
+- **Dropped (JEPA-only):** SIGReg, the predictor, E2, the PACE residual guard. A reconstructs PACE directly.
+  No sensor-invariance term (the MODIS-only transfer test: shift cost 0.01-0.03 on eDNA).
+- **N, nutrient decoder:** an auxiliary LINEAR head (one hidden layer only as a fallback) predicting PISCES
+  phosphate and nitrate (log, z-scored from the training partition) from E1 at the target date, E1 pooled
+  over each coarse cell's footprint (8 x 8 fine cells of the 4 x 4 PISCES grid per tile). Never an input.
+  Two weights, "small" and "moderate" (nominal 0.1 and 0.3), scaled by the measured starting ratio of
+  nutrient loss to reconstruction loss so they mean that relative to reconstruction.
+- **P, physics input only (never reconstructed):** SST, sea level and currents, winds, precipitation and
+  mixed-layer depth (tagged as modeled; the 30-day maximum MLD was the most consistent signal in R24-R27).
+  Modality dropout, so P is scored with and without physics.
+- **Order:** v3 loader -> A on v3 with two seeds (in parallel if the GPUs allow; the seed spread is the
+  noise floor) -> P, N, PN. MUR and PISCES tiling into catalog_v1 and the P / N / PN code are built while
+  the A baselines train.
+- **Evaluation standard:** held-out stations (siteout) and held-out 0.5 degree blocks (blockout) are the
+  primary test, causal windows, against the location-and-season baselines; plus >= 75 % of held-out cruises.
+- **Decision rule (fixed now):** an arm is kept only if its gain over baseline A on siteout and blockout
+  exceeds the seed-to-seed spread of the two A baselines, holds in >= 75 % of held-out cruises, and beats
+  the location-and-season baselines. Control = baseline A plus seed variance; a shuffled-target training
+  run only if a gain is marginal.
+- **N is never scored against PISCES** (circular). Its readouts: measured SFER nutrients, eDNA, and the
+  residual-phosphate test (does adding PISCES phosphate to E1 still improve the eDNA / SFER probes? It
+  should help less if N worked): the cleanest readout of whether the decoder put nutrient information in E1.
+- **Later (documentation for users):** figures of the MODIS-only transfer result, and more tests once the
+  model is further along.
 
 ### Tiling v3: download, tile, delete; fixed global catalog (2026-11-24, agreed, being built)
 **Your decision.** Raw granules are deleted once their tiles are verified, so tiles keep everything
@@ -2421,6 +2453,7 @@ Newest first. Add a line when something notable happens.
 |---|---|---|
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
+| 2026-12-03 | – | Decisions (user): stage 2 on A with arms P / N / PN; JEPA parts dropped; linear nutrient head on coarse-cell-pooled E1 (PO4, NO3), weights 0.1 / 0.3 scaled by the starting loss ratio; physics input only incl. modeled MLD; A on v3 with two seeds first; rule fixed before results (siteout + blockout, seed spread, >= 75 % cruises, location-season baselines; N never scored on PISCES; residual-phosphate test). Step L |
 | 2026-12-03 | eval_transfer7 | MODIS-only transfer: shift cost (all-sensor probe on MODIS-only embeddings) eDNA A +0.022 / D5 +0.016 (rotate), +0.030 / +0.019 (siteout); raw +0.14 / +0.19. A - D5 eDNA siteout all_modis +0.084 [+0.072, +0.098]: A's lead survives. SFER siteout: A shift cost +0.091 [+0.027, +0.170], D5 +0.021; refitting on MODIS-only removes it. A+D5: rotation best, new stations below A (eDNA 0.234 vs 0.255). Decision log "MODIS-only transfer" |
 | 2026-12-03 | – | Built `--concat` (A + D5 joined E1), `--pace modis` (MODIS-only context) and `--robust transfer` (all_all / all_modis / modis_modis; scripts/transfer_test.py); a_vs_d3.py --datasets (SFER). Step I8. SFER held-out stations from eval_stage1_7 (A - D5, years 95 %): siteout Si -0.037 [-0.088, +0.010], Chl +0.014 [+0.004, +0.023], PO4 -0.096 (R^2 A -0.172, D5 -0.076), NO3 -0.039 (both < 0); blockout Si +0.006, Chl +0.036 [+0.023, +0.047]. D5's SFER lead on new sites is mostly less-negative PO4 |
 | 2026-12-03 | eval_stage1_7 | D7 check: A - D7 siteout causal +0.100 [+0.088, +0.113] (D7 >= A 0 %), blockout +0.096; D5 - D7 siteout +0.001 [-0.004, +0.006] (tied); rotation A - D7 +0.008. D7 fails the rule: stage 2 with A. Sensor identity: E1 identifies the sensor in every arm (cross-family 2AFC A 0.999, D5 0.973, D7 0.995); sensor shift / scene shift A 0.49-0.56 (≈ input), D5 0.15-0.17, D7 0.19-0.20. Downstream (MODIS-only) harm not yet tested. a_vs_d3.py labels now name a and b |
