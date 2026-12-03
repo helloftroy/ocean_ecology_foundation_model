@@ -391,6 +391,46 @@ held-out stations (the fair eDNA headline since the pressure tests): D7 wins onl
 new stations (fine 16S families and the few-label gap) without losing nmf_k5 or silicate; otherwise stage 2
 goes ahead with A.
 
+**I8. Before stage 2: A + D5 concatenated, and MODIS-only transfer (2026-12-03)** ▶️. Your decision: run
+both, A vs D5, before stage 2; stage 2 may also wait for Bio-GO-SHIP.
+
+*(a) A + D5 concatenated (CPU, existing stage1_7 embeddings; Granite tile added so it gets held-out stations
+too).* `--concat` joins the two E1 vectors column-wise (each column standardised, one ridge penalty).
+```bash
+git pull
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --export=ALL,RUNS="stage1_A stage1_D5",TAG=concat7,EXTRA="--embeddings-from stage1_7 --concat stage1_A/e1+stage1_D5/e1 --extra-features data/eval_external/granite_tile.npz --windows causal retro retro1 retro3 seasonal --steps probes robust --robust rotate bootstrap spatial --seq-covariates on" cluster/evaluate.sbatch
+```
+Then on the login node:
+```bash
+R=data/runs/eval_concat7; AD="stage1_A/e1+stage1_D5/e1"
+python scripts/a_vs_d3.py $R/robust_spatial.csv --split siteout --b $AD                    # eDNA, new stations: A - (A+D5)
+python scripts/a_vs_d3.py $R/robust_spatial.csv --split siteout --datasets sfer --b $AD    # SFER nutrients + Chl
+python scripts/a_vs_d3.py $R/robust_spatial.csv --split blockout --datasets sfer --b $AD
+python scripts/a_vs_d3.py $R/robust_rotate.csv --datasets sfer --b $AD
+python scripts/a_vs_d3.py $R/robust_spatial.csv --split siteout --b granite/tile           # Granite on new stations
+python scripts/pressure_tests.py $R
+```
+Copy back `probes_summary.csv`, `robust_rotate.csv`, `robust_spatial.csv`, `robust_bootstrap.csv`.
+Your rule: A + D5 is worth offering if it beats A on nutrients without losing eDNA. On held-out stations
+NO3 and PO4 have no skill for any model (R^2 < 0), so "nutrients" here means silicate and Chl.
+
+*(b) MODIS-only transfer.* Embed the evaluation samples again with MODIS-Aqua as the only sensor in the context
+(GPU; written next to the stage1_7 embeddings as embeddings_<window>_modis.npz), then score
+(CPU): probe trained on all-sensor embeddings applied to MODIS-only ones (`all_modis`), against
+`all_all` and `modis_modis`.
+```bash
+jid=$(sbatch --parsable --account=191001-366746 --export=ALL,RUNS="stage1_A stage1_D5",TAG=stage1_7,EXTRA="--windows causal retro retro1 retro3 --pace modis --steps embed" cluster/evaluate.sbatch)
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --dependency=afterok:$jid --export=ALL,RUNS="stage1_A stage1_D5",TAG=transfer7,EXTRA="--embeddings-from stage1_7 --concat stage1_A/e1+stage1_D5/e1 --windows causal retro retro1 retro3 --steps robust --robust transfer" cluster/evaluate.sbatch
+# when both are done:
+python scripts/transfer_test.py data/runs/eval_transfer7
+```
+(The embed job rewrites eval_stage1_7/models.json with A and D5 only; nothing reads it.) Paste the
+transfer_test output; copy back `data/runs/eval_transfer7/robust_transfer.csv`. Reading: shift cost
+(modis_modis - all_modis) near 0 = the sensor shift seen in the identity test is harmless for probes;
+large = a probe trained on today's mixed-sensor record must be refitted for MODIS-only years. Info cost
+(all_all - modis_modis) is what the other sensors add. The question for A: does its lead over D5 survive
+in all_modis?
+
 **J. Bio-GO-SHIP global benchmark (2026-11-23; runs alongside H on `service`)** ▶️. A downstream
 test outside Florida: the Granite / Bio-GO-SHIP metagenome benchmark (same samples, targets and
 protocol; instructions in `multimodal_seusmbol/instructions_agent_biogoship.md`). Decision log:
@@ -2339,6 +2379,7 @@ Newest first. Add a line when something notable happens.
 |---|---|---|
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
+| 2026-12-03 | – | Built `--concat` (A + D5 joined E1), `--pace modis` (MODIS-only context) and `--robust transfer` (all_all / all_modis / modis_modis; scripts/transfer_test.py); a_vs_d3.py --datasets (SFER). Step I8. SFER held-out stations from eval_stage1_7 (A - D5, years 95 %): siteout Si -0.037 [-0.088, +0.010], Chl +0.014 [+0.004, +0.023], PO4 -0.096 (R^2 A -0.172, D5 -0.076), NO3 -0.039 (both < 0); blockout Si +0.006, Chl +0.036 [+0.023, +0.047]. D5's SFER lead on new sites is mostly less-negative PO4 |
 | 2026-12-03 | eval_stage1_7 | D7 check: A - D7 siteout causal +0.100 [+0.088, +0.113] (D7 >= A 0 %), blockout +0.096; D5 - D7 siteout +0.001 [-0.004, +0.006] (tied); rotation A - D7 +0.008. D7 fails the rule: stage 2 with A. Sensor identity: E1 identifies the sensor in every arm (cross-family 2AFC A 0.999, D5 0.973, D7 0.995); sensor shift / scene shift A 0.49-0.56 (≈ input), D5 0.15-0.17, D7 0.19-0.20. Downstream (MODIS-only) harm not yet tested. a_vs_d3.py labels now name a and b |
 | 2026-12-02 | eval_pressure5 | Pressure tests on all five stage1_5 arms. JEPA arms B / C collapse on new stations (16S siteout -0.078 / -0.048; below meta_rff, wins vs best baseline 2.5 % / 3.2 %): their rotation score was site recognition only. Transfer to new stations rises with reconstruction weight (16S siteout ν0 -0.08, ν0.1 0.156, ν0.3 0.161, ν0.5 0.198, A 0.311). SFER: D (ν 0.1) best on new sites 0.207. BioGO-SHIP K4: 49 % of files / ~59 % of 10.2 TB tiled (MODIS, OLCI-A/B done; PACE AOP 64 %; VIIRS x3 not started; 0 failed) |
 | 2026-12-01 | eval_pressure6 | Pressure tests: under the year rotation site_season (0.336) matches A (0.325) / D5 (0.320); on held-out stations site_season collapses (-0.033) and the embeddings keep A 0.265, D5 0.166, D3 0.132. Drop to siteout: A 16-18 %, D5 46-47 %, D3 54-58 %. A beats the best baseline on new sites by +0.172 [+0.150, +0.196] (99 % of cells), D5 +0.073. SFER: drops 15-27 %, D5 best on new sites. Decision log "Pressure tests" |

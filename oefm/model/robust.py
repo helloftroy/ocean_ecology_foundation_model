@@ -49,6 +49,16 @@ spatial    Repeated-station leakage (eDNA, SFER: the same stations every year, s
              blockout  0.5 degree blocks (~50 km) assigned to folds: neighbouring stations out too
            randfold - siteout is the site effect at equal training size. -> robust_spatial.csv
            (columns as robust_rotate.csv plus `split`)
+transfer   MODIS-only use (historical, before VIIRS / OLCI / PACE). Needs embeddings_<window>_modis.npz
+           (`--steps embed --pace modis`: the context holds MODIS-Aqua observations only). On the samples
+           with both embeddings, for the embeddings (*/e1, --concat sets) and raw:
+             all_all    probe trained and applied on all-sensor embeddings (the usual score)
+             all_modis  probe trained on all-sensor embeddings, applied to MODIS-only embeddings
+                        (a mixed-era model used on a MODIS-only record)
+             modis_modis  probe trained and applied on MODIS-only embeddings
+           modis_modis - all_modis = cost of the sensor shift (the probe meets embeddings unlike its
+           training ones); all_all - modis_modis = information lost without the other sensors.
+           Splits: `rotate` (test years) and `siteout` (as in spatial). -> robust_transfer.csv
 
 amplitude  (needs the models) The tokenizer test of the design document on trained weights, and
            the same at the E1 level: synthetic uniform scenes of one MODIS-band spectrum scaled by
@@ -195,7 +205,7 @@ def robustness(cfg, out_dir: Path, windows, steps=("rotate", "bootstrap", "pace_
                log=print) -> None:
     import pandas as pd
 
-    rot, boot, era, spat = [], [], [], []
+    rot, boot, era, spat, trans = [], [], [], [], []
     for window in windows:
         for inp in probe_inputs(cfg, out_dir, window, ["visible", "drop"], "on", log):
             ds, df, Y0, groups, common = inp["ds"], inp["df"], inp["Y"], inp["groups"], inp["common"]
@@ -258,6 +268,16 @@ def robustness(cfg, out_dir: Path, windows, steps=("rotate", "bootstrap", "pace_
         e = pd.DataFrame(era)
         e.to_csv(out_dir / "robust_pace_era.csv", index=False)
         _print_era(e, log)
+    if "transfer" in steps:
+        for window in windows:
+            for inp in probe_inputs(cfg, out_dir, window, ["visible", "modis"], "on", log):
+                trans += _transfer(inp, window, min_period, log)
+        if trans:
+            t = pd.DataFrame(trans)
+            t.to_csv(out_dir / "robust_transfer.csv", index=False)
+            _print_transfer(t, log)
+        else:
+            log("transfer: no embeddings_<window>_modis.npz (run --steps embed --pace modis) or no samples")
     if "retention" in steps:
         retention(out_dir, windows, log=log)
 
@@ -314,6 +334,65 @@ def _spatial(inp, window, cov, C, feats, per, min_period, log) -> list[dict]:
                                  "family": fam, **sc})
         log(f"robust spatial {ds}/{window}/{mode}: {len(set(fold))} folds")
     return rows
+
+
+TRANSFER_SETTINGS = {"all_all": ("visible", "visible"), "all_modis": ("visible", "modis"),
+                     "modis_modis": ("modis", "modis")}
+
+
+def _transfer(inp, window, min_period, log) -> list[dict]:
+    ds, df, Y0, common, fsets = inp["ds"], inp["df"], inp["Y"], inp["common"], inp["fsets"]
+    names = [n for (n, p) in fsets if p == "visible" and (n.endswith("/e1") or "+" in n or n == "raw")
+             and (n, "modis") in fsets]
+    if not names or not any(p == "modis" for (_, p) in fsets):
+        return []
+    cov, C = _setting(inp)
+    per = _period(df["time_utc"], "year")
+    lat, lon = df["lat"].to_numpy(float), df["lon"].to_numpy(float)
+    station = station_of(lat, lon)
+    rows = []
+    splits = ["rotate"] + (["siteout"] if ds.startswith(SPATIAL_DATASETS) else [])
+    for split in splits:
+        fold = spatial_folds(lat, lon, "siteout") if split == "siteout" else np.zeros(len(df), int)
+        cv_groups = station if split == "siteout" else inp["groups"]
+        for y in sorted(set(per[common])):
+            tr_all, te = common & (per != y), common & (per == y)
+            if te.sum() < min_period or tr_all.sum() < 20:
+                continue
+            ok_t = usable_targets(Y0, tr_all)
+            tcols = [c for c, o in zip(inp["tcols"], ok_t) if o]
+            Y = Y0[:, ok_t]
+            keep = sd_ratio(Y, tr_all, te) >= SD_MIN
+            P = {(n, s): np.full(Y.shape, np.nan) for n in names for s in TRANSFER_SETTINGS}
+            for f in sorted(set(fold)):
+                tf, ef = tr_all & (fold != f), te & (fold == f)
+                if split == "rotate":
+                    tf, ef = tr_all, te
+                if ef.sum() == 0 or tf.sum() < 20:
+                    continue
+                for n in names:
+                    for s, (a, b) in TRANSFER_SETTINGS.items():
+                        P[(n, s)][ef] = fit_predict(n, fsets[(n, a)], Y, tf, cv_groups, C, Xp=fsets[(n, b)])[0][ef]
+            for (n, s), Pn in P.items():
+                for fam, sc in _family_scores(Y[te], Pn[te], keep, tcols).items():
+                    rows.append({"split": split, "dataset": ds, "window": window, "covariates": cov, "features": n,
+                                 "setting": s, "test_period": y, "n_train": int(tr_all.sum()), "n_test": int(te.sum()),
+                                 "family": fam, **sc})
+        log(f"robust transfer {ds}/{window}/{split}: {int(common.sum())} samples with all-sensor and MODIS-only "
+            f"embeddings ({len(df)} in the set)")
+    return rows
+
+
+def _print_transfer(t, log) -> None:
+    t = t.copy()
+    t["value"] = t["r2_median"].where(t["r2_median"].notna(), t["auc_mean"])
+    w = t.groupby(["split", "dataset", "features", "setting"])["value"].mean().unstack("setting")
+    w["shift_cost"] = w["modis_modis"] - w["all_modis"]
+    w["info_cost"] = w["all_all"] - w["modis_modis"]
+    log("MODIS-only transfer: mean over windows, test years and families of the family median R^2 (mean AUC "
+        "for presence). shift_cost = modis_modis - all_modis; info_cost = all_all - modis_modis. "
+        "Per cell: robust_transfer.csv; intervals: scripts/transfer_test.py")
+    log(w.round(3).to_string())
 
 
 def _print_spatial(sp, log) -> None:

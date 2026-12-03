@@ -13,6 +13,8 @@ interval excluding 0) -> A is the better eDNA model.
 
     python scripts/a_vs_d3.py path/to/robust_rotate.csv [--a stage1_A/e1] [--b stage1_D3/e1] [--n-boot 10000]
     python scripts/a_vs_d3.py path/to/robust_spatial.csv --split siteout --b stage1_D5/e1   (held-out sites)
+    python scripts/a_vs_d3.py path/to/robust_spatial.csv --split siteout --datasets sfer ...   (SFER; the
+          verdict lines use the eDNA rule's wording, read them as the share and interval only)
 """
 
 from __future__ import annotations
@@ -23,8 +25,8 @@ import numpy as np
 import pandas as pd
 
 
-def cells(r: pd.DataFrame, a: str, b: str) -> pd.DataFrame:
-    r = r[r["dataset"].str.startswith("edna") & r["features"].isin([a, b])]
+def cells(r: pd.DataFrame, a: str, b: str, datasets=("edna",)) -> pd.DataFrame:
+    r = r[r["dataset"].str.startswith(tuple(datasets)) & r["features"].isin([a, b])]
     if "covariates" in r and (r["covariates"] == "seq").any():
         r = r[r["covariates"] == "seq"]
     w = r.pivot_table(index=["dataset", "family", "window", "test_period"], columns="features",
@@ -73,6 +75,8 @@ def main(argv=None) -> None:
     ap.add_argument("--a", default="stage1_A/e1")
     ap.add_argument("--b", default="stage1_D3/e1")
     ap.add_argument("--n-boot", type=int, default=10000)
+    ap.add_argument("--datasets", nargs="+", default=["edna"],
+                    help="dataset prefixes (default edna; e.g. sfer for nutrients and Chl)")
     ap.add_argument("--split", default=None, help="for robust_spatial.csv: randfold | siteout | blockout")
     args = ap.parse_args(argv)
     r = pd.read_csv(args.rotate_csv, dtype={"test_period": str})
@@ -81,9 +85,9 @@ def main(argv=None) -> None:
             raise SystemExit(f"{args.rotate_csv} has splits {sorted(r['split'].unique())}: pass --split")
         r = r[r["split"] == args.split]
         print(f"split: {args.split}")
-    w = cells(r, args.a, args.b)
+    w = cells(r, args.a, args.b, args.datasets)
     if w.empty:
-        raise SystemExit(f"no eDNA cells with both {args.a} and {args.b}")
+        raise SystemExit(f"no {'/'.join(args.datasets)} cells with both {args.a} and {args.b}")
     print(f"a = {args.a}, b = {args.b}")
     print(f"test years: {sorted(w['test_period'].unique())}; windows: {sorted(w['window'].unique())}")
     out = [report(w, "all windows, both markers", args.a, args.b, args.n_boot)]

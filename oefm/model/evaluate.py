@@ -14,7 +14,8 @@ embed   Embeddings at every evaluation sample (eval/matched/*.csv.gz; 16S and 18
         encoder stays within the time offsets it was trained on). At most `length` observations
         nearest the sample are used in any window, so the span actually covered is recorded
         (span_days: largest |dt| of a valid observation in the 3 x 3 cells). Two PACE settings:
-        visible and dropped (PACE on/off). Per run: E1 (valid-weighted mean of temporal-stage tokens),
+        visible and dropped (PACE on/off); a third, 'modis' (--pace modis), embeds with MODIS-Aqua as the
+        only sensor in the context (historical use; robust --robust transfer). Per run: E1 (valid-weighted mean of temporal-stage tokens),
         E2 (predictor query at dt = 0 with MODIS-Aqua bands; arms B and C), E3 (E1 + spread, 2D),
         each averaged over the valid cells of the 3 x 3 cells around the sample (the coverage rule of
         2.4b). Baselines from the same sequences: 'meta' (lat, lon, day of year) and 'raw' (raw Rrs
@@ -53,7 +54,7 @@ focused PACE-era phytoplankton groups (with the NASA MOANA baseline) and fish ad
 sensor  Sensor-identity leakage: can a probe tell from E1 which sensor made an observation? Matched
         same-tile same-day pairs, each observation embedded alone: oefm/model/sensor_id.py.
 robust, amplitude   Test-year rotation, bootstrap intervals, PACE-era visible vs dropped, retention
-        of input reflectance quantities; amplitude test on trained weights: oefm/model/robust.py.
+        of input reflectance quantities, repeated-station leakage, MODIS-only transfer; amplitude test on trained weights: oefm/model/robust.py.
         Not in the default steps.
 """
 
@@ -287,7 +288,8 @@ def embed(cfg, models: list[tuple[Model, dict]], out_dir: Path, tcfg: dict, wind
             n = len(pts)
             parts: list[tuple[dict, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
             for off in spec["offsets"]:
-                ds = PointSet(cfg, pts, window, pace, int(tcfg["data"]["length"]), tcfg["data"].get("sensors"), off)
+                sensors = list(MODIS_ONLY) if pace == "modis" else tcfg["data"].get("sensors")
+                ds = PointSet(cfg, pts, window, pace, int(tcfg["data"]["length"]), sensors, off)
                 dl = torch.utils.data.DataLoader(ds, batch_size=batch, num_workers=workers, collate_fn=_collate_points)
                 feats: dict[str, np.ndarray] = {}
                 raw = np.full((n, len(MODIS_REF_WL)), np.nan, np.float32)
@@ -484,6 +486,10 @@ def _metrics(y, p, binary: bool) -> dict:
 # without a finite row is left out of `common`, so every feature set is scored on the same samples.
 EXTRA_FEATURES: list[Path] = []
 EMB_DIR: Path | None = None       # --embeddings-from TAG: read embeddings_*.npz of another evaluation
+# --concat "stage1_A/e1+stage1_D5/e1": feature sets made by joining existing ones column-wise (each column
+# is standardised by the probe, one ridge penalty for the whole vector). Named as given.
+CONCAT: list[str] = []
+MODIS_ONLY = ("modisa_oc",)       # --pace modis: the context holds MODIS-Aqua observations only
 
 
 BASELINES = ("meta", "meta_rff", "site_season")   # where-and-when only: no imagery
@@ -559,6 +565,13 @@ def probe_inputs(cfg, out_dir: Path, window: str, paces, seq_covariates_mode: st
             for k, v in e.items():
                 if "__" in k:
                     fsets[(k.replace("__", "/"), pace)] = v[ix]
+            for spec in CONCAT:
+                parts = spec.split("+")
+                if all((q, pace) in fsets for q in parts):
+                    fsets[(spec, pace)] = np.concatenate([fsets[(q, pace)] for q in parts], axis=1)
+                else:
+                    log(f"probes {ds}/{window}/{pace}: --concat {spec}: missing "
+                        f"{[q for q in parts if (q, pace) not in fsets]}; skipped")
         for ex in extra:
             if "datasets" in ex and ds not in set(ex["datasets"].tolist()):
                 continue
@@ -618,17 +631,20 @@ def sd_ratio(Y: np.ndarray, tr: np.ndarray, te: np.ndarray) -> np.ndarray:
         return np.nanstd(Y[te], axis=0) / np.nanstd(Y[tr], axis=0)
 
 
-def fit_predict(name: str, X: np.ndarray, Y: np.ndarray, tr: np.ndarray, groups: np.ndarray, C=None):
+def fit_predict(name: str, X: np.ndarray, Y: np.ndarray, tr: np.ndarray, groups: np.ndarray, C=None, Xp=None):
     """Ridge probes fitted on the training samples `tr`, predictions for every sample. Targets sharing
-    one pattern of measured training samples are fitted together. Returns (pred, alphas, cv R^2,
-    training samples per target)."""
+    one pattern of measured training samples are fitted together. Xp: features to predict from (default
+    X; e.g. MODIS-only embeddings of the same samples, standardised with X's training statistics).
+    Returns (pred, alphas, cv R^2, training samples per target)."""
     X = X.astype(float)
+    Xp = X if Xp is None else Xp.astype(float)
     if name == "raw":
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
             mu = np.nanmean(X[tr], axis=0)
         mu = np.where(np.isfinite(mu), mu, 0.0)
         X = np.where(np.isfinite(X), X, mu)
+        Xp = np.where(np.isfinite(Xp), Xp, mu)
     patterns: dict[bytes, list[int]] = {}
     for j in range(Y.shape[1]):
         patterns.setdefault(np.isfinite(Y[tr, j]).tobytes(), []).append(j)
@@ -638,7 +654,7 @@ def fit_predict(name: str, X: np.ndarray, Y: np.ndarray, tr: np.ndarray, groups:
     for cols in patterns.values():
         yt = Y[tr][:, cols]
         fin = np.isfinite(yt).all(1)
-        pr, al, cvs = ridge_probe(X[tr][fin], yt[fin], groups[tr][fin], X,
+        pr, al, cvs = ridge_probe(X[tr][fin], yt[fin], groups[tr][fin], Xp,
                                   Ctr=None if C is None else C[tr][fin], Cte=C)
         pred[:, cols], alphas[cols], cv[cols], n_tr[cols] = pr, al, cvs, fin.sum()
     return pred, alphas, cv, n_tr
@@ -887,13 +903,16 @@ def main(argv=None) -> None:
     ap.add_argument("--steps", nargs="+", default=["embed", "probes", "pace"],
                     choices=["embed", "probes", "pace", "robust", "amplitude", "focused", "sensor"])
     ap.add_argument("--robust", nargs="+", default=["rotate", "bootstrap", "pace_era", "retention"],
-                    choices=["rotate", "bootstrap", "pace_era", "retention", "spatial"], help="parts of --steps robust")
+                    choices=["rotate", "bootstrap", "pace_era", "retention", "spatial", "transfer"], help="parts of --steps robust")
     ap.add_argument("--focused", nargs="+", default=["phyto", "fish"], choices=["phyto", "fish"],
                     help="parts of --steps focused (oefm/model/focused.py)")
     ap.add_argument("--ref", default="stage1_A/e1", help="reference feature set for robustness differences")
     ap.add_argument("--n-boot", type=int, default=1000)
     ap.add_argument("--windows", nargs="+", default=["causal", "retro"], choices=sorted(WINDOWS))
-    ap.add_argument("--pace", nargs="+", default=["visible", "drop"])
+    ap.add_argument("--pace", nargs="+", default=["visible", "drop"], choices=["visible", "drop", "modis"],
+                    help="context settings to embed: PACE visible / dropped; modis = MODIS-Aqua only")
+    ap.add_argument("--concat", nargs="*", default=[],
+                    help="extra feature sets joining existing ones, e.g. stage1_A/e1+stage1_D5/e1")
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--limit", type=int, default=0, help="first N evaluation samples only (quick check)")
@@ -913,6 +932,7 @@ def main(argv=None) -> None:
     out_dir = cfg.data_root / "runs" / f"eval_{args.tag}"
     global EMB_DIR
     EXTRA_FEATURES[:] = [Path(p) for p in args.extra_features]
+    CONCAT[:] = args.concat
     EMB_DIR = cfg.data_root / "runs" / f"eval_{args.embeddings_from}" if args.embeddings_from else None
     # under `python -m oefm.model.evaluate` this file runs as __main__, while robust.py / focused.py
     # import oefm.model.evaluate: a second module object. Set the options there too, or the robustness
@@ -922,6 +942,7 @@ def main(argv=None) -> None:
     _mod = importlib.import_module("oefm.model.evaluate")
     if _mod is not sys.modules[__name__]:
         _mod.EXTRA_FEATURES[:] = EXTRA_FEATURES
+        _mod.CONCAT[:] = CONCAT
         _mod.EMB_DIR = EMB_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
