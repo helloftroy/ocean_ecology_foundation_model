@@ -26,6 +26,7 @@ data:
   sensors: [modisa_oc, viirsn_oc, viirsj1_oc, viirsj2_oc, olcia_efr_oc, olcib_efr_oc, pace_oci_aop]
   pace_era_share: 0.3      # share of sampled sequences from the PACE era (design doc: 25-30%)
   num_workers: 8
+  # tile_store: v2 (default) | v3 (catalog_v1 tiles; OVERRIDES="data.tile_store=v3"); recorded with the run
 
 masking:
   modes: [[view, 0.4], [time, 0.3], [spatial, 0.2], [future, 0.1]]

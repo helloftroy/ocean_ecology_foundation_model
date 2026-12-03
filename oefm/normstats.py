@@ -42,6 +42,12 @@ def stats_dir(cfg: Config) -> Path:
     if other:
         p = Path(other)
         return p if p.is_absolute() else REPO_ROOT / p
+    from .loader import tile_store
+
+    if tile_store(cfg) == "v3":                 # v3 statistics: kept apart from the v2 runs' statistics
+        from .tiling3 import v3_root
+
+        return v3_root(cfg) / "train_stats" / str(cfg.raw.get("phase", "default"))
     return tiles_root(cfg) / "train_stats"
 
 

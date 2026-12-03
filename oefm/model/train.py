@@ -79,6 +79,10 @@ def main(argv=None) -> None:
     torch.manual_seed(tcfg["run"]["seed"] + rank)
 
     cfg = load_config()
+    from ..loader import set_tile_store, tile_store
+
+    tcfg["data"]["tile_store"] = tcfg["data"].get("tile_store") or tile_store(cfg)   # recorded with the run
+    set_tile_store(cfg, tcfg["data"]["tile_store"])
     run_dir = cfg.data_root / "runs" / (args.name or f"stage1_{arm}")
     run_dir.mkdir(parents=True, exist_ok=True)
     if main_proc:

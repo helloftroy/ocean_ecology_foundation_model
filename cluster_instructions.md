@@ -498,9 +498,30 @@ the global retrain (J5), with the retrained winner.
 *J5 (after 2.11).* Retrain the 2.11 winner on Florida + the Bio-GO-SHIP corridors, then rerun J4.
 Not built yet: a training set over two data roots, and normalisation statistics over both.
 
-**L. Stage 2 on A (2026-12-03)** ▶️ (decision log "Stage 2 on A"). L1 v3 loader (building) -> L2 A on v3,
+**L. Stage 2 on A (2026-12-03)** ▶️ (decision log "Stage 2 on A"). L1 v3 loader ✅ built -> L2 A on v3,
 two seeds -> L3 MUR / physics and PISCES tiling into catalog_v1, P / N / PN code (during L2) -> L4 train P, N
 (two weights), PN -> L5 evaluate by the fixed rule.
+
+*L1. v3 loader (built 2026-12-03).* `TileSequences` reads catalog_v1 stores when the tile store is v3
+(`training.tile_store`, env `OEFM_TILE_STORE`, or a run's `data.tile_store`, which training records and
+evaluation applies; runs on different stores cannot be evaluated together). It reproduces v2's
+training-mask reflectance from the v3 clean means, builds OLCI's 1.2 km cells from 300 m, and takes the
+catalog_v1 tiles touching the config regions (293 for the pilot, each location once; v2 had 272 on its own
+grid, so the geographic test blocks differ from v2's). Normalisation statistics for v3 go to
+`<v3_root>/train_stats/<phase>/` (v2's stay where they are). Physics, PISCES targets and bathymetry are
+off for v3 until L3. Check the sequences and build the v3 statistics (CPU, ~1-3 h):
+```bash
+git pull
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --export=ALL,OEFM_TILE_STORE=v3,STEPS="sequences normstats" cluster/prep.sbatch
+```
+Paste back `grep -A40 "sequences" logs/oefm_prep_<id>.out | head -60` and the normstats lines (`tail -40`).
+I compare anchors per split and year with the v2 numbers before L2.
+
+*L2. A on v3, two seeds (GPU; ~28 h each, in parallel if the GPU cap allows, else one after the other):*
+```bash
+sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_A_s1,OVERRIDES="data.tile_store=v3",CHAIN=1 cluster/train.sbatch
+sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_A_s2,OVERRIDES="data.tile_store=v3 run.seed=20261113",CHAIN=1 cluster/train.sbatch
+```
 
 **K. Tiling v3: catalog_v1, download-tile-delete (2026-11-24)** ▶️ (decision log "Tiling v3").
 Built: `oefm/catalog.py` (catalog_v1: 196 zones, scale error ≤ 0.21 % in band zones, ≤ 0.86 % at the
@@ -2453,6 +2474,7 @@ Newest first. Add a line when something notable happens.
 |---|---|---|
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
+| 2026-12-03 | – | L1 v3 loader built: v3 stores read into the v2 sample format (training-mask reflectance from clean means, OLCI 1.2 km from 300 m), catalog_v1 region tiles (293 pilot tiles), tile store recorded per run and applied in evaluation, v3 statistics apart from v2's. 87 tests pass. Next: L1 sequences + normstats job, then L2 |
 | 2026-12-03 | – | Decisions (user): stage 2 on A with arms P / N / PN; JEPA parts dropped; linear nutrient head on coarse-cell-pooled E1 (PO4, NO3), weights 0.1 / 0.3 scaled by the starting loss ratio; physics input only incl. modeled MLD; A on v3 with two seeds first; rule fixed before results (siteout + blockout, seed spread, >= 75 % cruises, location-season baselines; N never scored on PISCES; residual-phosphate test). Step L |
 | 2026-12-03 | eval_transfer7 | MODIS-only transfer: shift cost (all-sensor probe on MODIS-only embeddings) eDNA A +0.022 / D5 +0.016 (rotate), +0.030 / +0.019 (siteout); raw +0.14 / +0.19. A - D5 eDNA siteout all_modis +0.084 [+0.072, +0.098]: A's lead survives. SFER siteout: A shift cost +0.091 [+0.027, +0.170], D5 +0.021; refitting on MODIS-only removes it. A+D5: rotation best, new stations below A (eDNA 0.234 vs 0.255). Decision log "MODIS-only transfer" |
 | 2026-12-03 | – | Built `--concat` (A + D5 joined E1), `--pace modis` (MODIS-only context) and `--robust transfer` (all_all / all_modis / modis_modis; scripts/transfer_test.py); a_vs_d3.py --datasets (SFER). Step I8. SFER held-out stations from eval_stage1_7 (A - D5, years 95 %): siteout Si -0.037 [-0.088, +0.010], Chl +0.014 [+0.004, +0.023], PO4 -0.096 (R^2 A -0.172, D5 -0.076), NO3 -0.039 (both < 0); blockout Si +0.006, Chl +0.036 [+0.023, +0.047]. D5's SFER lead on new sites is mostly less-negative PO4 |

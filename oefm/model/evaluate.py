@@ -953,6 +953,13 @@ def main(argv=None) -> None:
             models.append((m, info))
             tcfg = tcfg or m.train_config
             print(f"loaded {info['run']}: arm {info['arm']}, step {info['step']:,}, {info['weights']}", flush=True)
+        # the tile store (v2 / v3) and its normalisation statistics follow the runs; all must agree
+        stores = {(i_m.train_config.get("data") or {}).get("tile_store") or "v2" for i_m, _ in models}
+        if len(stores) > 1:
+            raise SystemExit(f"runs trained on different tile stores {sorted(stores)}: evaluate them separately")
+        from ..loader import set_tile_store
+
+        set_tile_store(cfg, stores.pop())
         (out_dir / "models.json").write_text(json.dumps([i for _, i in models], indent=1))
     if "embed" in args.steps:
         embed(cfg, models, out_dir, tcfg, args.windows, args.pace, args.batch, args.workers, args.limit)

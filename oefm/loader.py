@@ -33,11 +33,27 @@ Samples (`TileSequences.__getitem__`, `sequence_for_point`) are plain dicts of n
     targets (only with targets=True): pisces: values (3,) PO4/NO3/Si mmol m-3 on the anchor day,
              normalized (3,), coverage, source. Auxiliary TARGETS: never part of obs or physics.
 Arrays are south-up (row 0 = south), as stored.
+
+Tile stores (`tile_store`): 'v2' (default; the pilot grid, oefm/tiling.py) or 'v3' (catalog_v1,
+oefm/tiling3.py; set `training.tile_store: v3`, env OEFM_TILE_STORE=v3, or the run's data.tile_store).
+v3 is read into the same sample format, reproducing v2's training-mask reflectance:
+  valid       = w_clean > 0 (some pixel finite and passing the product's training mask)
+  reflectance = refl_clean where stored (mixed cells), else refl (every contributing pixel clean)
+  OLCI        stored at 300 m only: reflectance_300m / valid_300m as above; the 1.2 km cell is the
+              w_clean-weighted mean of its 4 x 4 sub-cells (flags OR, sensor zenith mean)
+  strict      valid and none of the policy's strict flags in flags_or (conservative: flags_or covers
+              every overlapping pixel)
+The training tile set is the catalog_v1 tiles whose 1.2 km cell centres touch a config region, each
+location once (a tile is kept in the zone that owns its centre). valid_fraction in the v3 index is the
+share of cells with clean pixels (v2's meaning; 300 m cells for OLCI). Physics and PISCES targets are
+not tiled into catalog_v1 yet (stage 2, L3): physics / targets are off for v3.
 """
 
 from __future__ import annotations
 
 import hashlib
+import os
+import warnings
 from collections import OrderedDict
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -53,6 +69,24 @@ from .tiling import tiles_root
 
 SPLITS = ("train", "val", "test_temporal", "test_geo")
 _DAY = 86400.0
+TILE_STORES = ("v2", "v3")
+
+
+def tile_store(cfg: Config) -> str:
+    """'v2' | 'v3': env OEFM_TILE_STORE, else config training.tile_store, else 'v2'."""
+    v = os.environ.get("OEFM_TILE_STORE") or (cfg.raw.get("training") or {}).get("tile_store") or "v2"
+    if v not in TILE_STORES:
+        raise ValueError(f"tile_store must be one of {TILE_STORES}, not {v!r}")
+    return str(v)
+
+
+def set_tile_store(cfg: Config, store: str | None) -> None:
+    """Use `store` for this config object (a run's data.tile_store); None leaves it unchanged."""
+    if store:
+        if store not in TILE_STORES:
+            raise ValueError(f"tile_store must be one of {TILE_STORES}, not {store!r}")
+        cfg.raw.setdefault("training", {})["tile_store"] = store
+        os.environ["OEFM_TILE_STORE"] = store     # wins over the environment; inherited by loader workers
 
 
 def _ts(d) -> float:
@@ -111,6 +145,82 @@ def label_split(cfg: Config, dataset: str, time_utc) -> str:
     return "test" if t >= _ts(spec["test_from"]) else "train"
 
 
+# ----------------------------------------------------------------------------- catalog_v1 (v3)
+class ZoneTiles:
+    """The training tiles of one catalog_v1 zone, with the attributes geographic_labels and
+    exclusions.tile_centres use (ids, ix, iy, zone, proj, tile_m, tc)."""
+
+    def __init__(self, zone: str, tile_ids) -> None:
+        from . import catalog as C
+
+        z = C.zone_map()[zone]
+        self.zone, self.proj, self.tile_m, self.tc = zone, z.proj, float(C.TILE_M), int(C.TILE_CELLS)
+        parsed = [C.parse_tile_id(t) for t in tile_ids]
+        self.ids = list(tile_ids)
+        self.ix = np.array([p[1] for p in parsed], "i4")
+        self.iy = np.array([p[2] for p in parsed], "i4")
+
+
+def v3_region_tiles(cfg: Config, step_deg: float = 0.05) -> list[str]:
+    """catalog_v1 tiles with a 1.2 km cell centre inside a config region, each kept only in the zone
+    that owns its centre (point rule), so a location is in the training set once."""
+    from . import catalog as C
+
+    out = set()
+    for r in cfg.regions.values():
+        la = np.arange(r.south, r.north + step_deg, step_deg)
+        lo = np.arange(r.west, r.east + step_deg, step_deg)
+        LO, LA = np.meshgrid(lo, la)
+        for zk in sorted(set(C.zone_of(LA.ravel(), LO.ravel()).tolist()) - {""}):
+            z = C.zone_map()[zk]
+            x, y = z.proj.forward(LO.ravel(), LA.ravel())
+            ix0, ix1 = int(np.floor(x.min() / C.TILE_M)) - 1, int(np.floor(x.max() / C.TILE_M)) + 1
+            iy0, iy1 = int(np.floor(y.min() / C.TILE_M)) - 1, int(np.floor(y.max() / C.TILE_M)) + 1
+            for iy in range(iy0, iy1 + 1):
+                for ix in range(ix0, ix1 + 1):
+                    lon, lat = C.tile_lonlat(z, ix, iy)
+                    if not r.contains(lon, lat).any():
+                        continue
+                    clon, clat = C.tile_lonlat(z, ix, iy, n=1)
+                    if C.zone_of(clat.ravel(), clon.ravel())[0] == zk:
+                        out.add(C.tile_id(zk, ix, iy))
+    return sorted(out)
+
+
+V3_INDEX_COLUMNS = ["tile_id", "zone", "product", "family", "granule_key", "output_path", "row", "time_utc",
+                    "valid_fraction", "clean_fraction", "cover_fraction"]
+
+
+def v3_index(cfg: Config, tiles=None):
+    """v3 tile observations (index/tile_observations_<phase>.parquet of `training.v3_phases`, default
+    this config's phase), restricted to `tiles`; valid_fraction = clean_fraction (v2's meaning)."""
+    import pandas as pd
+
+    from .tiling3 import v3_root
+
+    phases = (cfg.raw.get("training") or {}).get("v3_phases") or [str(cfg.raw.get("phase", "default"))]
+    frames = []
+    for ph in phases:
+        f = v3_root(cfg) / "index" / f"tile_observations_{ph}.parquet"
+        if not f.exists():
+            raise FileNotFoundError(f"no v3 index {f} (python -m oefm index3)")
+        filt = [("tile_id", "in", list(tiles))] if tiles is not None else None
+        frames.append(pd.read_parquet(f, columns=V3_INDEX_COLUMNS, filters=filt))
+    df = pd.concat(frames, ignore_index=True).drop_duplicates(["granule_key", "tile_id"])
+    return df.rename(columns={"valid_fraction": "any_valid_fraction"}).rename(columns={"clean_fraction": "valid_fraction"})
+
+
+def _block_mean(a: np.ndarray, w: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """Weighted k x k block means of a [..., n, n] (NaN = missing) with weights w [n, n]: (mean, weight)."""
+    n = w.shape[-1] // k
+    ok = np.isfinite(a)
+    ww = np.where(ok, w, 0.0)
+    num = (np.nan_to_num(a) * ww).reshape(a.shape[:-2] + (n, k, n, k)).sum(axis=(-3, -1))
+    den = ww.reshape(a.shape[:-2] + (n, k, n, k)).sum(axis=(-3, -1))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(den > 0, num / den, np.nan).astype("f4"), den
+
+
 # ----------------------------------------------------------------------------- data access
 class _Stores:
     """LRU cache of open per-granule tile stores (zipped Zarr)."""
@@ -147,13 +257,14 @@ class TileSequences:
     selection: 'recent' (deterministic: the anchor and the most recent / nearest others) or
                'random' (random subset; training augmentation)
     masking: True to apply training.masking, a dict to override it, None/False for no masking
+    tiles: v3 only: None (tiles of the config regions), 'all' (every tile in the index) or tile IDs
     """
 
     def __init__(self, cfg: Config, split: str = "train", mode: str = "causal", length: int = 16,
                  anchors: str = "all", sensors: list[str] | None = None, pace: str = "visible",
                  selection: str = "recent", masking: bool | dict | None = None, include_300m: bool = False,
                  physics: bool = True, targets: bool = False, seed: int = 0, index=None,
-                 window_days: float | None = None) -> None:
+                 window_days: float | None = None, tiles=None) -> None:
         import pandas as pd
 
         if split not in SPLITS + ("all",):
@@ -166,11 +277,29 @@ class TileSequences:
             self.seq["causal_days" if mode == "causal" else "retro_half_days"] = float(window_days)
         self.mask_cfg = ({**tr["masking"], **masking} if isinstance(masking, dict) else tr["masking"]) if masking else None
         self.rng = np.random.default_rng(seed)
-        self.grids = grids(cfg)
-        self.grid = self.grids[0]
-        self.root = tiles_root(cfg)
-        self.stores = _Stores(cfg.data_root)
-        df = index if index is not None else pd.read_parquet(self.root / "index" / "tile_observations.parquet")
+        self.store = tile_store(cfg)
+        if self.store == "v3":
+            from .tiling3 import v3_root
+
+            self.root = v3_root(cfg)
+            self.stores = _Stores(self.root)
+            want = v3_region_tiles(cfg) if tiles is None else (None if tiles == "all" else sorted(tiles))
+            df = index if index is not None else v3_index(cfg, want)
+            if want is not None:
+                df = df[df["tile_id"].isin(set(want))]
+            by_zone: dict[str, list[str]] = {}
+            for t in sorted(set(df["tile_id"]) | set(want or [])):
+                by_zone.setdefault(t.split(":")[0], []).append(t)
+            self.grids = [ZoneTiles(z, ts) for z, ts in sorted(by_zone.items())]
+            self.grid = self.grids[0] if self.grids else None
+            physics = targets = False          # not in catalog_v1 yet (stage 2, L3)
+        else:
+            self.grids = grids(cfg)
+            self.grid = self.grids[0]
+            self.root = tiles_root(cfg)
+            self.stores = _Stores(cfg.data_root)
+            df = index if index is not None else pd.read_parquet(self.root / "index" / "tile_observations.parquet")
+        self._attrs: dict[str, dict] = {}
         self.sensors = list(sensors or tr["sensors"]["include"])
         df = df[df["product"].isin(self.sensors)]
         if pace == "drop":
@@ -238,6 +367,8 @@ class TileSequences:
 
     # ------------------------------------------------------------------ reading
     def _read_obs(self, i: int, anchor_t: float, cell: tuple[int, int] | None = None) -> dict[str, Any]:
+        if self.store == "v3":
+            return self._read_obs_v3(i, anchor_t)
         r = self.obs.iloc[i]
         z = self.stores.get(r["output_path"])
         j = int(r["row"])
@@ -256,6 +387,73 @@ class TileSequences:
         if self.include_300m and "reflectance_300m" in z:
             o["reflectance_300m"] = np.asarray(z["reflectance_300m"][j])
             o["valid_300m"] = np.asarray(z["w_valid_300m"][j]) > 0
+        return o
+
+    def _store_attrs(self, rel: str, z) -> dict:
+        a = self._attrs.get(rel)
+        if a is None:
+            at = dict(z.attrs)
+            from .qcpolicy import policy
+
+            pol = policy(self.cfg, at["product"])
+            lut = dict(zip(at["flag_meanings"], at["flag_masks"]))
+            strict = 0
+            for f in pol.strict_flags:
+                strict |= int(lut.get(f, 0)) & 0xFFFFFFFF
+            ri = at["variables"]["refl"]
+            a = {"scale": float(ri["scale"]), "offset": float(ri["offset"]), "n": int(at["cells_per_side"]),
+                 "fill": int(at["fill_int16"]), "angle": float(at["angle_scale_deg"]), "strict": np.uint32(strict),
+                 "flag_meanings": list(at["flag_meanings"]), "flag_masks": list(at["flag_masks"]),
+                 "wavelength": np.asarray(z["wavelength"][:], dtype="f4")}
+            self._attrs[rel] = a
+            if len(self._attrs) > 1024:
+                self._attrs.pop(next(iter(self._attrs)))
+        return a
+
+    def _read_obs_v3(self, i: int, anchor_t: float) -> dict[str, Any]:
+        """One v3 tile observation in the v2 sample format (module docstring)."""
+        r = self.obs.iloc[i]
+        rel = r["output_path"]
+        z = self.stores.get(rel)
+        a = self._store_attrs(rel, z)
+        j, n, fill = int(r["row"]), a["n"], a["fill"]
+
+        def dec(x):
+            return np.where(x == fill, np.nan, x.astype("f4") * np.float32(a["scale"]) + np.float32(a["offset"]))
+
+        refl = dec(np.asarray(z["refl"][j]))
+        if "refl_clean" in z:
+            rc = dec(np.asarray(z["refl_clean"][j]))
+            refl = np.where(np.isfinite(rc), rc, refl)
+        wc = np.asarray(z["w_clean"][j], dtype="f4")
+        refl[:, wc <= 0] = np.nan
+        sz = np.asarray(z["senz"][j])
+        senz = np.where(sz == fill, np.nan, sz.astype("f4") * np.float32(a["angle"]))
+        flags = np.asarray(z["flags_or"][j], dtype=np.uint32)
+        wl = a["wavelength"]
+        o = {"product": r["product"], "family": r["family"], "time": float(r["t"]),
+             "dt_hours": (float(r["t"]) - anchor_t) / 3600.0, "wavelength": wl,
+             "is_pace": r["family"] == "PACE", "hidden": False,
+             "granule_key": r["granule_key"], "output_path": rel,
+             "flag_meanings": a["flag_meanings"], "flag_masks": a["flag_masks"]}
+        if n != 32:                                       # OLCI: 300 m stored, 1.2 km built here
+            k = n // 32
+            if self.include_300m:
+                o["reflectance_300m"] = refl
+                o["valid_300m"] = wc > 0
+            refl12, _ = _block_mean(refl, wc, k)
+            wv = wc.reshape(32, k, 32, k).sum(axis=(1, 3))
+            fl = flags.reshape(32, k, 32, k)
+            flags = np.bitwise_or.reduce(np.bitwise_or.reduce(fl, axis=3), axis=1)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)       # sub-cells outside the swath
+                senz = np.nanmean(senz.reshape(32, k, 32, k), axis=(1, 3)).astype("f4")
+            refl, wc = refl12, wv
+        valid = wc > 0
+        o.update(reflectance=refl, valid=valid, valid_weight=wc, senz=senz, flags=flags,
+                 strict=valid & ((flags & a["strict"]) == 0),
+                 band_weight=red_angle_weight(self.cfg, r["product"], wl[:, None, None], senz[None, :, :]),
+                 patch_hidden=np.zeros(senz.shape, bool))
         return o
 
     def _physics(self, tile_id: str, anchor_t: float) -> dict[str, Any] | None:
@@ -309,6 +507,13 @@ class TileSequences:
     def _static(self, tile_id: str) -> dict[str, np.ndarray]:
         import zarr
 
+        if self.store == "v3":                 # bathymetry not in catalog_v1 yet (stage 2, L3)
+            from . import catalog as C
+
+            zk, ix, iy = C.parse_tile_id(tile_id)
+            lon, lat = C.tile_lonlat(C.zone_map()[zk], ix, iy)
+            return {"lon": lon.astype("f4"), "lat": lat.astype("f4"), "depth_m": np.full(lon.shape, np.nan, "f4")}
+
         if not hasattr(self, "_st"):
             z = zarr.open_group(zarr.ZipStore(str(self.root / "grid" / "static.zarr.zip"), mode="r"), mode="r")
             self._st = (z, {t: k for k, t in enumerate(z.attrs["tile_ids"])})
@@ -343,6 +548,11 @@ class TileSequences:
         points."""
         t = time_utc if isinstance(time_utc, (int, float)) else datetime.fromisoformat(
             str(time_utc).replace("Z", "+00:00")).timestamp()
+        if self.store == "v3":
+            from . import catalog as C
+
+            tile, row, col = C.point_tile(float(lat), float(lon))
+            return self._point_sequence(tile, (int(row), int(col)), t)
         s, gr = -1, self.grid
         for gr in self.grids:   # zones: the first whose tile set contains the point
             x, y = gr.proj.forward(np.array([lon]), np.array([lat]))
@@ -353,6 +563,9 @@ class TileSequences:
             return None
         n = gr.tc
         tile = gr.ids[s // (n * n)]
+        return self._point_sequence(tile, ((s % (n * n)) // n, s % n), t)
+
+    def _point_sequence(self, tile: str, cell: tuple[int, int], t: float) -> dict[str, Any]:
         rows = self._by_tile.get(tile, np.zeros(0, int))
         if self.mode == "retro":
             lo, hi = t - float(self.seq["retro_half_days"]) * _DAY, t + float(self.seq["retro_half_days"]) * _DAY
@@ -362,7 +575,7 @@ class TileSequences:
         if win.size > self.length:
             win = win[np.argsort(np.abs(t - self._times[win]), kind="stable")[: self.length]]
         out = self._assemble(tile, np.sort(win), float(t), None)
-        out["cell"] = ((s % (n * n)) // n, s % n)
+        out["cell"] = cell
         return out
 
     # ------------------------------------------------------------------ summary
