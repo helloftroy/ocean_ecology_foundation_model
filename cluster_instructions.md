@@ -545,6 +545,18 @@ sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --export=AL
 Paste back the `physics` lines (days with data per variable, incl. mld) and the `PISCES targets` line.
 If the inventory says a GLORYS dataset ID is not in the catalogue, paste that line (the IDs are my best
 knowledge of the Copernicus names).
+(2026-12-03: inventory 117967 stopped on `DatasetNotFound: cmems_mod_glo_phy_myint_0.083deg_P1D-m`; download
+117968 then had nothing to fetch. Unknown IDs are now skipped with a warning and the interim ID is out of the
+config until confirmed. List the real daily IDs on the login node, then rerun the inventory:)
+```bash
+python -c "
+import copernicusmarine as cm
+for pid in ('GLOBAL_MULTIYEAR_PHY_001_030', 'GLOBAL_ANALYSISFORECAST_PHY_001_024'):
+    for p in cm.describe(product_id=pid, disable_progress_bar=True).products:
+        for d in p.datasets:
+            if 'P1D' in d.dataset_id: print(pid, d.dataset_id)"
+sbatch --account=191001-366746 --export=ALL,PRODUCTS=glorys_mld cluster/inventory.sbatch
+```
 
 *L3b/c. P / N / PN code (built 2026-12-03).* Arm A plus `stage2` (config/train_stage1.yaml):
 - P (`stage2.physics=true`): per physics variable and 4 x 4 coarse cell, an MLP over the 90 daily values
@@ -2534,6 +2546,7 @@ Newest first. Add a line when something notable happens.
 |---|---|---|
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
+| 2026-12-03 | 117967 / 117968 / 117969 | MLD inventory ❌ DatasetNotFound cmems_mod_glo_phy_myint_0.083deg_P1D-m (whole inventory stopped); download had nothing to fetch; prep crop+physics+targets running (its physics cube will have no MLD: rerun physics after the MLD download). Fixed: unknown CMEMS IDs skipped with a warning; interim ID removed until confirmed |
 | 2026-12-03 | – | L3b/c built: arm A + stage2 physics (PhysicsTokens, 2 zero-init cross-attention fusion blocks, dropout 0.3), linear nutrient head on coarse-pooled E1 with loss-ratio calibration (200 steps), evaluation --pace nophys / --with-paces / concat after extras, scripts/pisces_features.py and residual_phosphate.py, benchmark.sbatch OVERRIDES/TAG. 99 tests pass. Steps L3d (benchmark), L4 (runs) |
 | 2026-12-03 | – | L3a built: physics cube and PISCES targets on v3 tiles (per-tile zone projections), PISCES per 4 x 4 coarse cell, GLORYS MLD product + physics variable (origin model, log), physics normalisation and origin in the cube, loader returns coarse targets; prep.sbatch gains `targets` and PRODUCTS for crop. 92 tests pass |
 | 2026-12-03 | (rerun) | L1 index3 + sequences + normstats (v3) ✅. Training anchors (retro, all) 858,365 on 161 train tiles (v2: 932,992; -8 %, expected from the v3 cloud tile rule and the clean-cell valid fraction); 2018-2025 per year 65,828 / 46,832 / 69,663 / 101,731 / 103,629 / 121,023 / 161,139 / 188,520; PACE train anchors 50,811 (2024 20,691, 2025 30,120). val 36,913 (PACE 5,282), test_temporal 67,650 (15,298), test_geo 53 tiles 271,840 (16,423). Tiles 293: train 161, geo_test 53, buffer 79. normstats rrs 2,996 obs, 183 bands, s(443) 1.32e-4; surface 3,000 obs, 122 bands, s(443) 1.33e-3; PACE ridge 362,461 spectra, 36 heritage bands, hold-out R^2 0.971 -> tiles/v3/train_stats/pilot_florida_gulf/. Ready for L2 |

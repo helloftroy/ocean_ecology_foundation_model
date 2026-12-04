@@ -201,7 +201,7 @@ def cmd_catalog(cfg, args) -> None:
                 log(f"{key:18s} {prod['short_name']} version {prod.get('version')} NOT FOUND; CMR has {others}")
             out[key] = {"configured": prod, "cmr": versions}
         elif src == "copernicus_marine":
-            infos = [cmems.dataset_info(d) for d in prod["datasets"]]
+            infos = cmems._known_infos({**prod, "key": key}, log)
             for info in infos:
                 log(f"{key:18s} {info['dataset_id']} v{info['version']} {info['start']} .. {info['end']} "
                     f"step {info['step_deg']} deg | {', '.join(info['variables'])}")

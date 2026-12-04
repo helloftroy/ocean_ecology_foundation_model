@@ -232,9 +232,8 @@ physical:
     variable: mixed-layer depth (mlotst, density criterion), MODELED
     source: copernicus_marine
     product_id: GLOBAL_MULTIYEAR_PHY_001_030 / GLOBAL_ANALYSISFORECAST_PHY_001_024
-    datasets:   # reanalysis, then its interim extension, then the operational analysis
+    datasets:   # reanalysis (then its interim extension, ID to confirm), then the operational analysis
       - cmems_mod_glo_phy_my_0.083deg_P1D-m
-      - cmems_mod_glo_phy_myint_0.083deg_P1D-m
       - cmems_mod_glo_phy_anfc_0.083deg_P1D-m
     variables: [mlotst]
     origin: model_reanalysis

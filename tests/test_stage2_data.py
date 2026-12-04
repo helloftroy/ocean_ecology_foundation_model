@@ -113,5 +113,21 @@ class TestStage2Data(unittest.TestCase):
         self.assertEqual(n["mld"]["transform"], "log")
 
 
+class TestCmemsUnknownDataset(unittest.TestCase):
+    def test_unknown_dataset_is_skipped(self):
+        from oefm.sources import cmems
+
+        def fake(d):
+            if "bad" in d:
+                raise RuntimeError("DatasetNotFound")
+            return {"dataset_id": d}
+
+        logs = []
+        with mock.patch.object(cmems, "dataset_info", side_effect=fake):
+            r = cmems._known_infos({"key": "x", "datasets": ["good1", "bad2", "good3"]}, logs.append)
+        self.assertEqual([i["dataset_id"] for i in r], ["good1", "good3"])
+        self.assertIn("bad2", logs[0])
+
+
 if __name__ == "__main__":
     unittest.main()

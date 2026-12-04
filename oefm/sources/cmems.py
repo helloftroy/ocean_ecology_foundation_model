@@ -65,9 +65,21 @@ def _months(start: date, end: date):
         d = last + timedelta(days=1)
 
 
-def plan_requests(product: dict, cfg: Config) -> list[dict[str, Any]]:
+def _known_infos(product: dict, log=print) -> list[dict[str, Any]]:
+    """dataset_info of each configured dataset; an ID missing from the catalogue is skipped with a warning
+    (its days then show up as 'not covered'), instead of stopping the whole inventory."""
+    out = []
+    for d in product["datasets"]:
+        try:
+            out.append(dataset_info(d))
+        except Exception as exc:  # noqa: BLE001 - copernicusmarine DatasetNotFound and catalogue errors
+            log(f"  {product.get('key', '?')}: dataset {d} not usable ({type(exc).__name__}: {str(exc)[:160]}); skipped")
+    return out
+
+
+def plan_requests(product: dict, cfg: Config, log=print) -> list[dict[str, Any]]:
     """Monthly subset requests covering the physical windows, MY first then NRT."""
-    infos = [dataset_info(d) for d in product["datasets"]]
+    infos = _known_infos(product, log)
     out = []
     for win in cfg.physical_windows():
         for m0, m1 in _months(win.start, win.end):
@@ -94,7 +106,7 @@ def inventory(product: dict, cfg: Config, log=print, estimate_sizes: bool = True
     dom = cfg.domain()
     rows = []
     gaps = 0
-    for req in plan_requests(product, cfg):
+    for req in plan_requests(product, cfg, log):
         info = req["dataset"]
         if info is None:
             gaps += (req["end"] - req["start"]).days + 1
