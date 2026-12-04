@@ -13,6 +13,12 @@ random 20-100% of PACE bands in the context copy only.
 
 Batches group observations by product (one band set per group) so the tokenizer runs once per
 group. Values are transformed with the frozen training statistics (oefm/normstats.py).
+
+Stage 2 (config `stage2`, arm A): `physics` adds each sequence's daily physics (90 days x V variables
+x 4 x 4 coarse cells, transformed and z-scored with the cube's training statistics) and bathymetry as
+an INPUT, dropped for a whole sequence with probability `physics_dropout` (modality dropout, so the
+encoder also works without physics); `nutrients` adds the PISCES PO4 / NO3 targets per coarse cell
+(normalised log, coarse coverage >= 0.5) for the auxiliary nutrient head. Nutrients are never inputs.
 """
 
 from __future__ import annotations
@@ -60,6 +66,42 @@ def reference_target(o: dict, raw: np.ndarray, src_wl: np.ndarray, norm: Normali
             "raw_mean": np.nanmean(np.where(bm, h.T.reshape(len(MODIS_REF_WL), 32, 32), np.nan), axis=0).ravel()
             if bm.any() else np.zeros(1024), "dt_days": o["dt_days"], "is_pace": False,
             "ctx_cells": np.zeros(1024, bool), "tgt_cells": cells, "synthetic": True}
+
+
+NUTRIENTS = (0, 1)        # PO4, NO3 of the PISCES targets (po4, no3, si): the stage-2 nutrient head
+DEPTH_SCALE = 100.0       # bathymetry token input: asinh(depth / 100 m)
+
+
+def physics_item(ph: dict | None) -> dict | None:
+    """Loader physics (values [D, V, K, K], static [S, K, K], norm) -> model input:
+    values [V, K*K, D] float16 (z-scored, 0 where missing), mask [V, K*K, D], static [S, K*K]."""
+    if ph is None:
+        return None
+    from ..physics import transform_values
+
+    vals = np.asarray(ph["values"], "f8")                       # [D, V, K, K]
+    norm = ph.get("norm") or {}
+    out = np.empty_like(vals)
+    for i, name in enumerate(ph["variables"]):
+        nm = norm.get(name, {})
+        x = transform_values(vals[:, i], nm.get("transform"))
+        out[:, i] = (x - float(nm.get("mean", 0.0))) / float(nm.get("std", 1.0))
+    d, v, k, _ = out.shape
+    out = out.transpose(1, 2, 3, 0).reshape(v, k * k, d)
+    mask = np.isfinite(out)
+    st = np.asarray(ph.get("static", np.full((1, k, k), np.nan)), "f8").reshape(-1, k * k)
+    return {"values": np.where(mask, out, 0.0).astype(np.float16), "mask": mask,
+            "static": np.nan_to_num(np.arcsinh(st / DEPTH_SCALE)).astype(np.float32), "static_mask": np.isfinite(st)}
+
+
+def nutrient_item(tg: dict | None, min_coverage: float = 0.5) -> dict | None:
+    """Loader targets -> nutrient head targets: values [2, K*K] (normalised log PO4, NO3), mask."""
+    if tg is None or "coarse_normalized" not in (tg.get("pisces") or {}):
+        return None
+    p = tg["pisces"]
+    v = np.asarray(p["coarse_normalized"], "f4")[list(NUTRIENTS)].reshape(len(NUTRIENTS), -1)
+    m = np.isfinite(v) & (np.asarray(p["coarse_coverage"]).reshape(1, -1) >= min_coverage)
+    return {"values": np.where(m, v, 0.0).astype(np.float32), "mask": m}
 
 
 def sample_mask(obs: list[dict], rng: np.random.Generator, modes=MODES) -> str:
@@ -116,9 +158,12 @@ class TrainData(torch.utils.data.Dataset):
     def __init__(self, cfg: Config, tcfg: dict, split: str = "train", seed: int = 0) -> None:
         d = tcfg["data"]
         self.cfg, self.tcfg = cfg, tcfg
+        s2 = tcfg.get("stage2") or {}
+        self.physics, self.nutrients = bool(s2.get("physics")), bool(s2.get("nutrients"))
+        self.physics_dropout = float(s2.get("physics_dropout", 0.3))
         self.seq = TileSequences(cfg, split=split, mode=d["mode"], length=d["length"], sensors=d.get("sensors"),
                                  selection="random" if split == "train" else "recent", include_300m=True,
-                                 physics=False, seed=seed)
+                                 physics=self.physics, targets=self.nutrients, seed=seed)
         if len(self.seq) == 0:
             raise RuntimeError(f"no '{split}' training sequences (0 anchors): check the tile index, the partitions in "
                                f"config training.partitions and the observation times; summary {self.seq.summary()}")
@@ -213,7 +258,12 @@ class TrainData(torch.utils.data.Dataset):
                 keep = rng.random(len(o["wl"])) < rng.uniform(lo, hi)
                 keep[rng.integers(len(keep))] = True
                 o["band_mask_ctx"] = o["band_mask"] & keep[:, None, None]
-        return {"obs": obs, "mode": mode, "tile_id": s["tile_id"]}
+        item = {"obs": obs, "mode": mode, "tile_id": s["tile_id"]}
+        if self.physics and rng.random() >= self.physics_dropout:
+            item["physics"] = physics_item(s.get("physics"))
+        if self.nutrients:
+            item["nutrients"] = nutrient_item(s.get("targets"))
+        return item
 
 
 def collate(items: list[dict]) -> dict:
@@ -250,11 +300,26 @@ def collate(items: list[dict]) -> dict:
             gg["pace_resid"] = torch.from_numpy(np.stack([o["pace_resid"] for o in os_]))
             gg["pace_resid_mask"] = torch.from_numpy(np.stack([o["pace_resid_mask"] for o in os_]))
         out.append(gg)
-    return {"B": B, "T": T, "groups": out, "modes": [it["mode"] for it in items]}
+    res = {"B": B, "T": T, "groups": out, "modes": [it["mode"] for it in items]}
+    ph = [it.get("physics") for it in items]
+    if any(p is not None for p in ph):
+        ref = next(p for p in ph if p is not None)
+        z = {k: np.zeros_like(v) for k, v in ref.items()}
+        res["phys"] = {k: torch.from_numpy(np.stack([(p or z)[k] for p in ph])) for k in ref}
+    nu = [it.get("nutrients") for it in items]
+    if any(n is not None for n in nu):
+        ref = next(n for n in nu if n is not None)
+        z = {k: np.zeros_like(v) for k, v in ref.items()}
+        res["nut"] = {k: torch.from_numpy(np.stack([(n or z)[k] for n in nu])) for k in ref}
+    return res
 
 
 def to_device(batch: dict, device) -> dict:
     gs = []
     for g in batch["groups"]:
         gs.append({k: (v.to(device, non_blocking=True) if torch.is_tensor(v) else v) for k, v in g.items()})
-    return {**batch, "groups": gs, "device": device, "dtype": torch.float32}
+    out = {**batch, "groups": gs, "device": device, "dtype": torch.float32}
+    for key in ("phys", "nut"):
+        if key in batch:
+            out[key] = {k: v.to(device, non_blocking=True) for k, v in batch[key].items()}
+    return out

@@ -33,6 +33,17 @@ oefm/model/data.py. Token width D (512), predictor width Dp (384).
   the predictor and E2 are built exactly as in arm C. Plus an amplitude-retention term at weight
   kappa (0.1): a linear head on the context tokens predicts each cell's two amplitude features,
   because trained B/C failed the amplitude test (see amp_loss).
+- Stage 2 on arm A (config `stage2`; decision log "Stage 2 on A"):
+  physics (arm P): per physics variable and coarse cell, an MLP over the 90 daily values and their
+  availability gives one token, plus a variable embedding, the coarse-cell position and the
+  'physics' view embedding (V x 16 tokens); bathymetry gives 16 'static' tokens. After the temporal
+  stage, `fusion_depth` (2) cross-attention blocks let every cell token attend to them (output
+  projections zero-initialised, so fusion starts as the identity). Input only: never reconstructed.
+  A sequence without physics (modality dropout, or no cube) skips fusion.
+  nutrients (arm N): a LINEAR head on E1 pooled over each coarse cell's 8 x 8 fine cells (the
+  E1 weighting, with gradients) predicts the PISCES PO4 / NO3 targets of that coarse cell;
+  loss = reconstruction + w_nut x nutrient MSE, w_nut = nominal weight x (reconstruction / nutrient
+  loss over the first calibration steps, during which w_nut = 0). Nutrients are never inputs.
 """
 
 from __future__ import annotations
@@ -134,6 +145,53 @@ def _rows(x: torch.Tensor, mask: torch.Tensor, stack: Stack) -> torch.Tensor:
     if keep.any():
         out[keep] = stack(x[keep], mask[keep]).to(out.dtype)
     return out
+
+
+class CrossBlock(nn.Module):
+    """Pre-LN cross-attention block (queries x attend to memory m), output projections zero-initialised."""
+
+    def __init__(self, dim: int, heads: int, mlp_ratio: float = 4.0) -> None:
+        super().__init__()
+        self.heads = heads
+        self.nq, self.nm, self.n2 = nn.LayerNorm(dim), nn.LayerNorm(dim), nn.LayerNorm(dim)
+        self.q, self.kv, self.proj = nn.Linear(dim, dim), nn.Linear(dim, 2 * dim), nn.Linear(dim, dim)
+        self.mlp = nn.Sequential(nn.Linear(dim, int(dim * mlp_ratio)), nn.GELU(), nn.Linear(int(dim * mlp_ratio), dim))
+        for lin in (self.proj, self.mlp[2]):
+            nn.init.zeros_(lin.weight)
+            nn.init.zeros_(lin.bias)
+
+    def forward(self, x: torch.Tensor, m: torch.Tensor, key_mask: torch.Tensor) -> torch.Tensor:
+        r, lq, d = x.shape
+        h = self.heads
+        q = self.q(self.nq(x)).reshape(r, lq, h, d // h).transpose(1, 2)
+        k, v = self.kv(self.nm(m)).reshape(r, m.shape[1], 2, h, d // h).permute(2, 0, 3, 1, 4)
+        a = F.scaled_dot_product_attention(q, k, v, attn_mask=key_mask[:, None, None, :])
+        x = x + self.proj(a.transpose(1, 2).reshape(r, lq, d))
+        return x + self.mlp(self.n2(x))
+
+
+class PhysicsTokens(nn.Module):
+    """Stage 2 physics input: per (variable, coarse cell) an MLP over the daily values and their
+    availability -> D, + variable embedding + coarse position + view; bathymetry -> 'static' tokens."""
+
+    def __init__(self, dim: int, n_vars: int, n_days: int, n_static: int = 1, k: int = 4) -> None:
+        super().__init__()
+        self.series = nn.Sequential(nn.Linear(2 * n_days, 256), nn.GELU(), nn.Linear(256, dim))
+        self.var = nn.Embedding(n_vars, dim)
+        self.stat = nn.Sequential(nn.Linear(n_static, 64), nn.GELU(), nn.Linear(64, dim))
+        self.register_buffer("pos", sincos_2d(k, dim), persistent=False)
+        self.n_vars, self.n_days = n_vars, n_days
+
+    def forward(self, phys: dict, view: nn.Embedding) -> tuple[torch.Tensor, torch.Tensor]:
+        v, mk = phys["values"].float(), phys["mask"]                                  # [B, V, KK, D]
+        b, nv, kk, _ = v.shape
+        x = self.series(torch.cat([v, mk.float()], dim=-1))                          # [B, V, KK, dim]
+        x = x + self.var.weight[:nv][None, :, None] + self.pos[None, None, :kk] + view.weight[VIEW_TYPES["physics"]]
+        st = phys["static"].float().transpose(1, 2)                                   # [B, KK, S]
+        xs = self.stat(st) + self.pos[None, :kk] + view.weight[VIEW_TYPES["static"]]
+        tok = torch.cat([x.reshape(b, nv * kk, -1), xs], dim=1)
+        km = torch.cat([mk.any(-1).reshape(b, nv * kk), phys["static_mask"].all(1)], dim=1)
+        return tok, km
 
 
 class SpectralTokenizer(nn.Module):
@@ -241,6 +299,17 @@ class Model(nn.Module):
         if self.arm in RESID_ARMS:
             self.resid = nn.Sequential(nn.Linear(d, 512), nn.GELU(), nn.Linear(512, m["pace_bands"]))
         self.n_fourier = m["n_fourier"]
+        s2 = cfg.get("stage2") or {}
+        self.use_physics, self.use_nutrients = bool(s2.get("physics")), bool(s2.get("nutrients"))
+        if (self.use_physics or self.use_nutrients) and self.arm != "A":
+            raise ValueError("stage 2 is built on arm A (decision log 'Stage 2 on A')")
+        if self.use_physics:
+            self.phys_tok = PhysicsTokens(d, int(s2["n_physics_vars"]), int(s2.get("physics_days", 90)),
+                                          int(s2.get("n_static", 1)))
+            self.view = nn.Embedding(len(VIEW_TYPES), d)
+            self.fusion = nn.ModuleList([CrossBlock(d, m["heads"], m["mlp_ratio"]) for _ in range(int(s2.get("fusion_depth", 2)))])
+        if self.use_nutrients:
+            self.nut_head = nn.Linear(d, int(s2.get("n_nutrients", 2)))      # linear: the information must live in E1
 
     # ----------------------------------------------------------------- pieces
     def _dt(self, dt):
@@ -269,7 +338,51 @@ class Model(nn.Module):
         km = gmask.permute(0, 2, 1).reshape(B * 1024, T)
         h = _rows(h, km, self.temporal)
         z = h.reshape(B, 1024, T, d).permute(0, 2, 1, 3)
+        if self.use_physics and batch.get("phys") is not None:
+            z = self.fuse(z, gmask, batch["phys"])
         return z, gmask, dts
+
+    def fuse(self, z, gmask, phys):
+        """Stage 2: every visible (observation, cell) token cross-attends to its sequence's physics and
+        static tokens. Sequences without physics (all keys masked) and empty observations pass through."""
+        B, T = z.shape[:2]
+        mem, km = self.phys_tok(phys, self.view)                                       # [B, M, D], [B, M]
+        rows = gmask.any(-1) & km.any(-1)[:, None]                                     # [B, T]
+        if not rows.any():
+            return z
+        bi, ti = rows.nonzero(as_tuple=True)
+        x = z[bi, ti]                                                                  # [R, 1024, D]
+        m, mk = mem[bi].to(x.dtype), km[bi]
+        for blk in self.fusion:
+            x = checkpoint(blk, x, m, mk, use_reentrant=False) if self.training else blk(x, m, mk)
+        z = z.clone()
+        z[bi, ti] = x.to(z.dtype)
+        return z
+
+    def coarse_e1(self, z, gmask, k: int = 4):
+        """E1 (the embed_e1 weighting, WITH gradients) pooled over each coarse cell's (32 / k)^2 fine
+        cells: [B, k*k, D] and a validity mask [B, k*k]."""
+        w = gmask.float() * gmask.float().mean(-1, keepdim=True)
+        num = (z.float() * w[..., None]).sum(1)
+        den = w.sum(1)
+        e = num / den.clamp(min=1e-6)[..., None]                                       # [B, 1024, D]
+        ok = (den > 0).float()
+        B, D, b = e.shape[0], e.shape[-1], 32 // k
+        e = (e * ok[..., None]).reshape(B, k, b, k, b, D).sum((2, 4))
+        n = ok.reshape(B, k, b, k, b).sum((2, 4))
+        return (e / n.clamp(min=1)[..., None]).reshape(B, k * k, D), (n > 0).reshape(B, k * k)
+
+    def nutrient_loss(self, batch, z, gmask):
+        """Stage 2 N: MSE of the linear head on coarse-pooled E1 against PISCES PO4 / NO3 (normalised)."""
+        nut = batch.get("nut")
+        if nut is None:
+            return None
+        e, ok = self.coarse_e1(z, gmask, int(round(math.sqrt(nut["values"].shape[-1]))))
+        pred = self.nut_head(e).transpose(1, 2)                                        # [B, n, KK]
+        m = nut["mask"] & ok[:, None, :]
+        if not m.any():
+            return pred.sum() * 0
+        return ((pred - nut["values"].float()) ** 2)[m].mean()
 
     def encode_targets(self, batch: dict):
         """Spatial-stage outputs of hidden observations, each encoded alone with all valid cells."""
@@ -350,7 +463,7 @@ class Model(nn.Module):
 
     def forward(self, batch: dict, sigreg=None, lam: float = 0.05, mu: float = 0.1,
                 sigreg_tokens: int = 8192, balance: str = "modality", weights: dict | None = None,
-                nu: float = 0.1, kappa: float = 0.1) -> dict:
+                nu: float = 0.1, kappa: float = 0.1, nut_w: float = 0.0) -> dict:
         z, gmask, dts = self.encode_context(batch)
         out: dict = {}
         if self.arm in JEPA_ARMS:
@@ -400,6 +513,11 @@ class Model(nn.Module):
             l_rec, fam, n = self.recon_loss(batch, z, gmask, dts, balance, weights)
             out.update({f"recon_{k}": v for k, v in fam.items()})
             out.update(loss=l_rec, recon=l_rec.detach(), n_targets=n)
+            if self.use_nutrients:
+                l_nut = self.nutrient_loss(batch, z, gmask)
+                if l_nut is not None:
+                    out["loss"] = l_rec + nut_w * l_nut
+                    out["nut"] = l_nut.detach()
         out["z"], out["gmask"] = z, gmask
         return out
 

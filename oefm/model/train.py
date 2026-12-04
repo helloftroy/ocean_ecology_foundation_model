@@ -83,6 +83,17 @@ def main(argv=None) -> None:
 
     tcfg["data"]["tile_store"] = tcfg["data"].get("tile_store") or tile_store(cfg)   # recorded with the run
     set_tile_store(cfg, tcfg["data"]["tile_store"])
+    s2 = tcfg.setdefault("stage2", {})
+    if s2.get("physics"):   # the physics input's shape comes from the cube this run trains on
+        import zarr
+
+        from ..physics import physics_path
+
+        pz = zarr.open_group(str(physics_path(cfg)), mode="r")
+        s2["n_physics_vars"] = len(pz.attrs["variables"])
+        s2["physics_variables"] = [v["name"] for v in pz.attrs["variables"]]
+        s2["physics_days"] = int(cfg.raw["training"]["sequence"]["physics_lookback_days"])
+        s2["n_static"] = int(pz["static"].shape[1])
     run_dir = cfg.data_root / "runs" / (args.name or f"stage1_{arm}")
     run_dir.mkdir(parents=True, exist_ok=True)
     if main_proc:
@@ -117,6 +128,11 @@ def main(argv=None) -> None:
     opt = torch.optim.AdamW([{"params": decay, "weight_decay": o["weight_decay"]}, {"params": no_decay, "weight_decay": 0.0}],
                             lr=o["lr"], betas=tuple(o["betas"]))
     step = 0
+    # stage 2 N: nutrient weight = nominal x (reconstruction / nutrient loss over the calibration steps)
+    nut_nominal = float(s2.get("nut_weight", 0.1))
+    nut_calib = int(s2.get("nut_calib_steps", 200))
+    nut_scale = None
+    nut_sums = torch.zeros(3, device=device, dtype=torch.float64)    # recon, nutrient, count
     ck = run_dir / "checkpoint.pt"
     if ck.exists() and not args.benchmark:
         st = torch.load(ck, map_location=device, weights_only=False)
@@ -124,6 +140,7 @@ def main(argv=None) -> None:
         opt.load_state_dict(st["opt"])
         sig.load_state_dict(st["sigreg"])
         step = st["step"]
+        nut_scale = st.get("nut_scale")
         if main_proc:
             print(f"resumed from step {step}", flush=True)
 
@@ -131,7 +148,7 @@ def main(argv=None) -> None:
         if not main_proc or args.benchmark:
             return
         st = {"model": core.state_dict(), "opt": opt.state_dict(), "sigreg": sig.state_dict(), "step": step,
-              "config": tcfg, "saved": datetime.now(timezone.utc).isoformat()}
+              "config": tcfg, "nut_scale": nut_scale, "saved": datetime.now(timezone.utc).isoformat()}
         tmp = ck.with_suffix(".tmp")
         torch.save(st, tmp)
         tmp.replace(ck)
@@ -160,6 +177,7 @@ def main(argv=None) -> None:
             g["lr"] = lr_at(step, o)
         opt.zero_grad(set_to_none=True)
         agg: dict[str, float] = {}
+        nut_w = 0.0 if nut_scale is None else nut_nominal * nut_scale
         for micro in range(accum):
             t0 = time.time()
             batch = to_device(next(it), device)
@@ -167,7 +185,7 @@ def main(argv=None) -> None:
             ctx = model.no_sync() if (ddp and micro < accum - 1) else contextlib.nullcontext()
             with ctx, torch.autocast(**amp):
                 out = model(batch, sigreg=sig, lam=lam, mu=mu, nu=nu, kappa=kappa, sigreg_tokens=sig_tokens,
-                            balance=tcfg["loss"]["balance"], weights=tcfg["loss"]["modality_weights"])
+                            balance=tcfg["loss"]["balance"], weights=tcfg["loss"]["modality_weights"], nut_w=nut_w)
                 loss = out["loss"] / accum
             loss.backward()
             if device.type == "cuda":
@@ -176,13 +194,25 @@ def main(argv=None) -> None:
             wait += t1 - t0
             comp += t2 - t1
             seqs += batch["B"]
-            for k in [k for k in out if k in ("loss", "pred", "sigreg", "recon", "pace_residual", "amp")
+            if nut_scale is None and "nut" in out:
+                nut_sums += torch.tensor([float(out["recon"]), float(out["nut"]), 1.0], device=device, dtype=torch.float64)
+            for k in [k for k in out if k in ("loss", "pred", "sigreg", "recon", "pace_residual", "amp", "nut")
                       or k.startswith(("pred_", "recon_", "sigreg_"))]:
                 if torch.is_tensor(out[k]) or isinstance(out[k], float):
                     agg[k] = agg.get(k, 0.0) + float(out[k]) / accum
         torch.nn.utils.clip_grad_norm_(core.parameters(), o["grad_clip"])
         opt.step()
         step += 1
+        if s2.get("nutrients") and nut_scale is None and step >= nut_calib:
+            if ddp:
+                dist.all_reduce(nut_sums)
+            r, n_, c = nut_sums.tolist()
+            nut_scale = float(r / max(n_, 1e-12)) if c > 0 else 1.0
+            if main_proc:
+                print(f"nutrient weight calibrated over {int(c)} micro-batches: reconstruction {r / max(c, 1):.4f}, "
+                      f"nutrient {n_ / max(c, 1):.4f} -> scale {nut_scale:.4f}, weight {nut_nominal} x scale = "
+                      f"{nut_nominal * nut_scale:.4f}", flush=True)
+        agg["nut_w"] = nut_w
         if args.benchmark and step == 10:
             bench_start = (time.time(), seqs, wait, comp)
             if device.type == "cuda":

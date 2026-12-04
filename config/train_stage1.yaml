@@ -60,6 +60,15 @@ loss:
   sigreg_t_max: 5.0        # 17 points on [-5, 5] (doubled trapezoid weights on [0, 5])
   sigreg_tokens: 8192      # target tokens per step, across all GPUs
 
+stage2:                    # arm A only (decision log "Stage 2 on A"); runs P / N / PN switch these on
+  physics: false           # P: physics + bathymetry as an INPUT (fusion blocks after the temporal stage)
+  physics_dropout: 0.3     # modality dropout: share of sequences trained without physics
+  fusion_depth: 2
+  nutrients: false         # N: linear head on coarse-pooled E1 -> PISCES PO4 / NO3 (target only)
+  nut_weight: 0.1          # nominal; x (reconstruction / nutrient loss over the calibration steps)
+  nut_calib_steps: 200     # steps with nutrient weight 0 that measure the starting loss ratio
+  n_nutrients: 2
+
 optim:
   lr: 5.0e-4
   min_lr: 1.0e-6

@@ -16,6 +16,8 @@
 # Results: data/runs/bench_*/benchmark_*.json and a summary at the end of the log.
 #   sbatch --account=191001-366746 cluster/benchmark.sbatch
 #   # subset: --export=ALL,ARMS="B",LENGTHS="16",BATCHES="2 4 8"
+#   # stage 2: extra overrides and a run-name suffix, e.g.
+#   # --export=ALL,ARMS=A,LENGTHS=16,BATCHES=32,BENCH_STEPS=300,TAG=_pn,OVERRIDES="data.tile_store=v3 stage2.physics=true stage2.nutrients=true"
 
 set -uo pipefail
 export OEFM_ENV="${OEFM_GPU_ENV:-/scratch/ptolemy/users/${USER}/envs/oefm_gpu}"
@@ -25,8 +27,8 @@ n=0
 for arm in ${ARMS}; do for L in ${LENGTHS}; do for b in ${BATCHES}; do
   n=$((n + 1))
   echo "=== arm ${arm} length ${L} per-GPU batch ${b} $(date)"
-  if ! torchrun --standalone --nproc_per_node=4 -m oefm.model.train --arm "${arm}" --name "bench_${arm}" \
-      --benchmark "${BENCH_STEPS}" --override data.length="${L}" optim.per_gpu_batch="${b}" data.num_workers=6; then
+  if ! torchrun --standalone --nproc_per_node=4 -m oefm.model.train --arm "${arm}" --name "bench_${arm}${TAG:-}" \
+      --benchmark "${BENCH_STEPS}" --override data.length="${L}" optim.per_gpu_batch="${b}" data.num_workers=6 ${OVERRIDES:-}; then
     echo "FAILED: arm ${arm} L ${L} batch ${b} (out of memory, or another error: see logs/oefm_bench_${SLURM_JOB_ID:-}.err)"
     # the first (smallest) configuration failing is not a memory problem: stop instead of repeating it 26 times
     if [ "${n}" = 1 ]; then echo "First configuration failed: stopping. Paste: tail -40 logs/oefm_bench_${SLURM_JOB_ID:-}.err"; exit 1; fi

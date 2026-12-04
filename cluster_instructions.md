@@ -546,6 +546,37 @@ Paste back the `physics` lines (days with data per variable, incl. mld) and the 
 If the inventory says a GLORYS dataset ID is not in the catalogue, paste that line (the IDs are my best
 knowledge of the Copernicus names).
 
+*L3b/c. P / N / PN code (built 2026-12-03).* Arm A plus `stage2` (config/train_stage1.yaml):
+- P (`stage2.physics=true`): per physics variable and 4 x 4 coarse cell, an MLP over the 90 daily values
+  (+ availability) -> one token, + variable / position / view embeddings; bathymetry -> 16 static tokens;
+  2 cross-attention fusion blocks after the temporal stage (output projections zero-initialised: fusion
+  starts as the identity); modality dropout 0.3 (whole sequences without physics). Input only.
+- N (`stage2.nutrients=true`, `stage2.nut_weight=0.1 | 0.3`): a linear head on E1 pooled over each coarse
+  cell (8 x 8 fine cells, E1 weighting with gradients) -> PISCES PO4 / NO3 (normalised log, coarse coverage
+  >= 0.5). The first 200 steps run with nutrient weight 0 and measure reconstruction / nutrient loss; the
+  weight is then nominal x that ratio (logged "nutrient weight calibrated ...", saved in the checkpoint).
+- Evaluation: `--pace nophys` embeds the same runs without physics; `--with-paces nophys` adds them as
+  `<run>/e1@nophys` to every probe step; `scripts/pisces_features.py` -> PISCES PO4 / NO3 at the samples
+  (extra features); `--concat <run>/e1+pisces/po4`; `scripts/residual_phosphate.py` = the gain from PO4
+  on top of each run's E1 (should shrink for N).
+- Two-GPU sync is tested with physics on one rank only. 99 tests pass.
+
+*L3d. Benchmark P+N before the long runs (after L3a; ~1 h on 4 GPUs; waits behind L2 if the cap applies).*
+Checks memory and speed with fusion, and that calibration fires at step 200:
+```bash
+sbatch --account=191001-366746 --export=ALL,ARMS=A,LENGTHS=16,BATCHES=32,BENCH_STEPS=300,TAG=_pn,OVERRIDES="data.tile_store=v3 stage2.physics=true stage2.nutrients=true" cluster/benchmark.sbatch
+```
+Paste the BENCHMARK line and the "nutrient weight calibrated" line.
+
+*L4. Stage 2 runs (after L3a and L3d; ~28 h each; order P, N1, N3, then PN with the better N weight):*
+```bash
+sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_P,OVERRIDES="data.tile_store=v3 stage2.physics=true",CHAIN=1 cluster/train.sbatch
+sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_N1,OVERRIDES="data.tile_store=v3 stage2.nutrients=true stage2.nut_weight=0.1",CHAIN=1 cluster/train.sbatch
+sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_N3,OVERRIDES="data.tile_store=v3 stage2.nutrients=true stage2.nut_weight=0.3",CHAIN=1 cluster/train.sbatch
+# PN after N1 / N3 are evaluated (W = the better weight):
+# sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_PN,OVERRIDES="data.tile_store=v3 stage2.physics=true stage2.nutrients=true stage2.nut_weight=W",CHAIN=1 cluster/train.sbatch
+```
+
 *L2. A on v3, two seeds (ready 2026-12-03; GPU; ~28 h each, in parallel if the GPU cap allows, else one after the other):*
 ```bash
 sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_A_s1,OVERRIDES="data.tile_store=v3",CHAIN=1 cluster/train.sbatch
@@ -2503,6 +2534,7 @@ Newest first. Add a line when something notable happens.
 |---|---|---|
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
+| 2026-12-03 | – | L3b/c built: arm A + stage2 physics (PhysicsTokens, 2 zero-init cross-attention fusion blocks, dropout 0.3), linear nutrient head on coarse-pooled E1 with loss-ratio calibration (200 steps), evaluation --pace nophys / --with-paces / concat after extras, scripts/pisces_features.py and residual_phosphate.py, benchmark.sbatch OVERRIDES/TAG. 99 tests pass. Steps L3d (benchmark), L4 (runs) |
 | 2026-12-03 | – | L3a built: physics cube and PISCES targets on v3 tiles (per-tile zone projections), PISCES per 4 x 4 coarse cell, GLORYS MLD product + physics variable (origin model, log), physics normalisation and origin in the cube, loader returns coarse targets; prep.sbatch gains `targets` and PRODUCTS for crop. 92 tests pass |
 | 2026-12-03 | (rerun) | L1 index3 + sequences + normstats (v3) ✅. Training anchors (retro, all) 858,365 on 161 train tiles (v2: 932,992; -8 %, expected from the v3 cloud tile rule and the clean-cell valid fraction); 2018-2025 per year 65,828 / 46,832 / 69,663 / 101,731 / 103,629 / 121,023 / 161,139 / 188,520; PACE train anchors 50,811 (2024 20,691, 2025 30,120). val 36,913 (PACE 5,282), test_temporal 67,650 (15,298), test_geo 53 tiles 271,840 (16,423). Tiles 293: train 161, geo_test 53, buffer 79. normstats rrs 2,996 obs, 183 bands, s(443) 1.32e-4; surface 3,000 obs, 122 bands, s(443) 1.33e-3; PACE ridge 362,461 spectra, 36 heritage bands, hold-out R^2 0.971 -> tiles/v3/train_stats/pilot_florida_gulf/. Ready for L2 |
 | 2026-12-03 | 117943 | L1 sequences + normstats (v3) ❌ normstats `BoundsCheckError` (row past the store's 368 tiles): stale v3_tiles rows from re-tiles that stored fewer tiles. Fixed: record() deletes a granule's rows first, index3 prunes rows whose overpass is not stored, loader verifies tile ID per row. Also its v3 sequence summary overwrote the v2 file (path fixed). Rerun with STEPS="index3 sequences normstats" |

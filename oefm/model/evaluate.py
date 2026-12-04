@@ -169,13 +169,15 @@ def window_spec(window: str) -> dict:
 
 
 class PointSet(torch.utils.data.Dataset):
-    def __init__(self, cfg, points, window: str, pace: str, length: int, sensors, offset_days: float = 0) -> None:
+    def __init__(self, cfg, points, window: str, pace: str, length: int, sensors, offset_days: float = 0,
+                 physics: bool = False) -> None:
         spec = window_spec(window)
         self.pts = points.reset_index(drop=True)
         self.offset = float(offset_days) * 86400.0
+        self.physics = physics
         self.seq = TileSequences(cfg, split="all", mode=spec["mode"], length=length, anchors="pace", sensors=sensors,
                                  pace="drop" if pace == "drop" else "visible", selection="recent",
-                                 include_300m=True, physics=False, window_days=spec["days"])
+                                 include_300m=True, physics=physics, window_days=spec["days"])
         self.te = _obs_maker(cfg)
 
     def __len__(self) -> int:
@@ -207,6 +209,10 @@ class PointSet(torch.utils.data.Dataset):
                 item["raw"] = np.nanmean(np.stack(raws), axis=0)
         item.update(obs=obs, nb=nb if obs else None, span=max(dts) if dts else np.nan, n_obs=sum(bool(o["cell_valid"][nb].any()) for o in obs),
                     n_pace=sum(bool(o["is_pace"] and o["cell_valid"][nb].any()) for o in obs))
+        if self.physics:
+            from .data import physics_item
+
+            item["physics"] = physics_item(s.get("physics"))
         return item
 
 
@@ -287,9 +293,11 @@ def embed(cfg, models: list[tuple[Model, dict]], out_dir: Path, tcfg: dict, wind
             t0 = time.time()
             n = len(pts)
             parts: list[tuple[dict, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+            # stage 2 P / PN: physics in the context unless --pace nophys (the same runs without physics)
+            phys = pace != "nophys" and any(getattr(m, "use_physics", False) for m, _ in models)
             for off in spec["offsets"]:
                 sensors = list(MODIS_ONLY) if pace == "modis" else tcfg["data"].get("sensors")
-                ds = PointSet(cfg, pts, window, pace, int(tcfg["data"]["length"]), sensors, off)
+                ds = PointSet(cfg, pts, window, pace, int(tcfg["data"]["length"]), sensors, off, physics=phys)
                 dl = torch.utils.data.DataLoader(ds, batch_size=batch, num_workers=workers, collate_fn=_collate_points)
                 feats: dict[str, np.ndarray] = {}
                 raw = np.full((n, len(MODIS_REF_WL)), np.nan, np.float32)
@@ -489,6 +497,9 @@ EMB_DIR: Path | None = None       # --embeddings-from TAG: read embeddings_*.npz
 # --concat "stage1_A/e1+stage1_D5/e1": feature sets made by joining existing ones column-wise (each column
 # is standardised by the probe, one ridge penalty for the whole vector). Named as given.
 CONCAT: list[str] = []
+# --with-paces nophys: the embeddings of another context setting (embeddings_<window>_<pace>.npz) added as
+# feature sets '<run>/<level>@<pace>' next to the usual ones, so every probe step compares them directly
+WITH_PACES: list[str] = []
 MODIS_ONLY = ("modisa_oc",)       # --pace modis: the context holds MODIS-Aqua observations only
 
 
@@ -540,6 +551,13 @@ def probe_inputs(cfg, out_dir: Path, window: str, paces, seq_covariates_mode: st
         if f.exists():
             emb[pace] = dict(np.load(f, allow_pickle=False))
     extra = [dict(np.load(p, allow_pickle=False)) for p in EXTRA_FEATURES]
+    with_emb = {}
+    for wp in WITH_PACES:
+        f = (EMB_DIR or out_dir) / f"embeddings_{window}_{wp}.npz"
+        if f.exists():
+            with_emb[wp] = dict(np.load(f, allow_pickle=False))
+        else:
+            log(f"probes: --with-paces {wp}: no {f.name}")
     if not emb:
         log(f"probes: no embeddings for window {window}; run --steps embed first")
         return
@@ -565,13 +583,15 @@ def probe_inputs(cfg, out_dir: Path, window: str, paces, seq_covariates_mode: st
             for k, v in e.items():
                 if "__" in k:
                     fsets[(k.replace("__", "/"), pace)] = v[ix]
-            for spec in CONCAT:
-                parts = spec.split("+")
-                if all((q, pace) in fsets for q in parts):
-                    fsets[(spec, pace)] = np.concatenate([fsets[(q, pace)] for q in parts], axis=1)
-                else:
-                    log(f"probes {ds}/{window}/{pace}: --concat {spec}: missing "
-                        f"{[q for q in parts if (q, pace) not in fsets]}; skipped")
+            for wp, ew in with_emb.items():          # --with-paces: e.g. stage2_P/e1@nophys next to stage2_P/e1
+                wpos = {k: i for i, k in enumerate(ew["key"])}
+                rows = df["key"].map(wpos)
+                for k, v in ew.items():
+                    if "__" in k:
+                        X = np.full((len(df), v.shape[1]), np.nan, "f8")
+                        ok = rows.notna().to_numpy()
+                        X[ok] = v[rows[ok].astype(int).to_numpy()]
+                        fsets[(k.replace("__", "/") + f"@{wp}", pace)] = X
         for ex in extra:
             if "datasets" in ex and ds not in set(ex["datasets"].tolist()):
                 continue
@@ -589,6 +609,14 @@ def probe_inputs(cfg, out_dir: Path, window: str, paces, seq_covariates_mode: st
                     fsets[(name, pace)] = X
             log(f"probes {ds}/{window}: extra features {', '.join(k for k in ex if k not in ('key', 'datasets'))}: "
                 f"{int(np.isfinite(X).all(1).sum())} of {len(df)} samples")
+        for pace in emb:                             # --concat, after the extra features (e.g. A/e1+pisces/po4)
+            for spec in CONCAT:
+                parts = spec.split("+")
+                if all((q, pace) in fsets for q in parts):
+                    fsets[(spec, pace)] = np.concatenate([fsets[(q, pace)] for q in parts], axis=1)
+                else:
+                    log(f"probes {ds}/{window}/{pace}: --concat {spec}: missing "
+                        f"{[q for q in parts if (q, pace) not in fsets]}; skipped")
         # raw: a band missing for a sample (sensor range) -> fill with the training mean of that band
         common = np.ones(len(df), bool)
         for (name, pace), X in fsets.items():
@@ -909,8 +937,11 @@ def main(argv=None) -> None:
     ap.add_argument("--ref", default="stage1_A/e1", help="reference feature set for robustness differences")
     ap.add_argument("--n-boot", type=int, default=1000)
     ap.add_argument("--windows", nargs="+", default=["causal", "retro"], choices=sorted(WINDOWS))
-    ap.add_argument("--pace", nargs="+", default=["visible", "drop"], choices=["visible", "drop", "modis"],
-                    help="context settings to embed: PACE visible / dropped; modis = MODIS-Aqua only")
+    ap.add_argument("--pace", nargs="+", default=["visible", "drop"], choices=["visible", "drop", "modis", "nophys"],
+                    help="context settings to embed: PACE visible / dropped; modis = MODIS-Aqua only; "
+                         "nophys = stage-2 physics left out")
+    ap.add_argument("--with-paces", nargs="*", default=[],
+                    help="also probe these embedded settings as '<run>/<level>@<pace>' (e.g. nophys)")
     ap.add_argument("--concat", nargs="*", default=[],
                     help="extra feature sets joining existing ones, e.g. stage1_A/e1+stage1_D5/e1")
     ap.add_argument("--batch", type=int, default=16)
@@ -933,6 +964,7 @@ def main(argv=None) -> None:
     global EMB_DIR
     EXTRA_FEATURES[:] = [Path(p) for p in args.extra_features]
     CONCAT[:] = args.concat
+    WITH_PACES[:] = args.with_paces
     EMB_DIR = cfg.data_root / "runs" / f"eval_{args.embeddings_from}" if args.embeddings_from else None
     # under `python -m oefm.model.evaluate` this file runs as __main__, while robust.py / focused.py
     # import oefm.model.evaluate: a second module object. Set the options there too, or the robustness
@@ -943,6 +975,7 @@ def main(argv=None) -> None:
     if _mod is not sys.modules[__name__]:
         _mod.EXTRA_FEATURES[:] = EXTRA_FEATURES
         _mod.CONCAT[:] = CONCAT
+        _mod.WITH_PACES[:] = WITH_PACES
         _mod.EMB_DIR = EMB_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
