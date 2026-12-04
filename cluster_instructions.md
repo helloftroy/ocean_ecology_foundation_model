@@ -525,7 +525,7 @@ and `STEPS=sequences` without OEFM_TILE_STORE regenerates the v2 one.)
 Paste back `grep -A40 "sequences" logs/oefm_prep_<id>.out | head -60` and the normstats lines (`tail -40`).
 I compare anchors per split and year with the v2 numbers before L2.
 
-*L3a. Physics and PISCES targets on the v3 tiles (built 2026-12-03; can run while L2 trains).* New:
+*L3a. Physics and PISCES targets on the v3 tiles (✅ built and run 2026-12-03).* New:
 GLORYS mixed-layer depth (`glorys_mld`, mlotst, MY -> MY interim -> analysis/forecast, tagged origin
 model) as a physics variable (log-transformed; precipitation log1p); every physics variable has a
 normalisation (training tiles x training days) and an origin tag in the cube; PISCES targets also per
@@ -2556,6 +2556,7 @@ Newest first. Add a line when something notable happens.
 |---|---|---|
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
+| 2026-12-03 | (prep crop physics) | L3a ✅ v3 physics cube (tiles/v3/physics/pilot_florida_gulf/): 13 variables, days with data sst / sst_error 99.1 %, wind u / v / speed 97.8 %, precip 99.1 %, adt / sla / geo_u / geo_v 99.2 %, current_u / v 99.1 %, mld 99.8 % (glorys_mld:mlotst, 111 files cropped). v3 PISCES targets built (targets: 2 outputs, v2 + v3). Next: L3d benchmark |
 | 2026-12-03 | 118132 | MLD inventory ✅ 111 monthly subsets, 0 days uncovered: GLORYS MY runs to 2026-10-27, anfc (cmems_mod_glo_phy_anfc_0.083deg_P1D-m) from 2022-06-01; no interim dataset needed. Catalogue no longer knows cmems_obs-mob_glo_phy-cur_my_0.25deg_P1D-m (GlobCurrent MY): pilot unaffected (116 files already verified), fix the ID before a new region. Built scripts/physics_features.py (P control: physics at the sample, downstream) |
 | 2026-12-03 | 117967 / 117968 / 117969 | MLD inventory ❌ DatasetNotFound cmems_mod_glo_phy_myint_0.083deg_P1D-m (whole inventory stopped); download had nothing to fetch; prep crop+physics+targets running (its physics cube will have no MLD: rerun physics after the MLD download). Fixed: unknown CMEMS IDs skipped with a warning; interim ID removed until confirmed |
 | 2026-12-03 | – | L3b/c built: arm A + stage2 physics (PhysicsTokens, 2 zero-init cross-attention fusion blocks, dropout 0.3), linear nutrient head on coarse-pooled E1 with loss-ratio calibration (200 steps), evaluation --pace nophys / --with-paces / concat after extras, scripts/pisces_features.py and residual_phosphate.py, benchmark.sbatch OVERRIDES/TAG. 99 tests pass. Steps L3d (benchmark), L4 (runs) |
