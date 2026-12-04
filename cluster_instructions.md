@@ -1,7 +1,12 @@
 # Cluster instructions: order of operations on Ptolemy
 
 This is the single place to check what to run next, what has already run, and what to paste
-back for review. It is updated with every change to the steps. Last updated: **2026-11-23** (G0 and G done: B and C fail the amplitude test, so arm D gets an amplitude-retention term; next: arm D at ν = 0.1 and 0.3 = stage 1.5, fork 2 (**H**), then evaluate all five (**I**); in parallel the Bio-GO-SHIP global benchmark (**J**)).
+back for review. It is updated with every change to the steps. Last updated: **2026-12-04** (stage 2 on
+arm A, step **L**: v3 baselines training, physics / PISCES cubes built, P+N benchmark queued).
+
+- **Results** (every training and evaluation result, exact values, headline conclusions): [RESULTS.md](RESULTS.md).
+  Result sections of the decision log moved there verbatim on 2026-12-04; this file keeps steps, commands,
+  decisions and the job history.
 
 - Briefs: [docs/phase1_instructions.md](docs/phase1_instructions.md),
   [docs/phase2_instructions.md](docs/phase2_instructions.md)
@@ -1135,6 +1140,13 @@ renamed **P** (physics input), **N** (nutrient decoder), **PN** (both): "D" is t
   sample's own 1.2 km cell, from a context spanning the 38.4 km tile; physics tokens are per 9.6 km coarse
   cell. Samples in one tile on one day share an embedding only when within a few km. Final tile sizing is
   still open (your note).
+- **Your note (2026-12-04): modeled nutrients ~ measured in the open ocean, often poor at the coast.**
+  Consequences for N: the PISCES targets are least trustworthy on the shelf and in the Keys, where most
+  eDNA and SFER stations are, so N may teach E1 the model's coastal errors. Checks to run with L5:
+  (a) PISCES vs measured SFER PO4 / NO3 at the SFER samples by depth class (scripts/pisces_features.py
+  gives PISCES at each sample; no training needed), (b) the residual-phosphate test and the N gains split
+  into shelf vs offshore. If PISCES is poor on the shelf, options are down-weighting the nutrient loss by
+  depth / distance to coast, or training N on offshore cells only.
 - **N is never scored against PISCES** (circular). Its readouts: measured SFER nutrients, eDNA, and the
   residual-phosphate test (does adding PISCES phosphate to E1 still improve the eDNA / SFER probes? It
   should help less if N worked): the cleanest readout of whether the decoder put nutrient information in E1.
@@ -1340,485 +1352,36 @@ retrained on Florida + corridors.
 The module-predictability figure (`granite/ko_ceiling.csv`) is not recomputed yet.
 
 ### Stage 1.5 results (job 116711, 2026-11-26): D3 meets the 2.11 reopening test; A still leads on eDNA overall
-Five runs (A, B, C, D ν 0.1, D3 ν 0.3), final weights, tag `stage1_5`, windows causal, retro, retro1, retro3,
-seasonal. Log: `oefm_eval_116711.out` (repo root, 767 lines). Effective rank of E1 at the evaluation
-samples (causal/visible): A 115.9, B 103.2, C 127.1, D 196.3, D3 172.1 (E3: A 280.0, D 320.9, D3 289.8).
 
-**Mean of family medians, official test split, E1 (E2 for D/D3 in the last two columns), PACE visible:**
-
-| dataset | window | meta | raw | A | B | C | D | D3 | D/e2 | D3/e2 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| eDNA 16S | causal | 0.141 | 0.217 | **0.439** | 0.250 | 0.251 | 0.395 | 0.413 | 0.350 | 0.376 |
-| eDNA 16S | retro | 0.141 | 0.237 | **0.453** | 0.243 | 0.258 | 0.409 | 0.430 | 0.355 | 0.377 |
-| eDNA 18S | causal | 0.110 | 0.131 | **0.328** | 0.179 | 0.195 | 0.283 | 0.298 | 0.257 | 0.281 |
-| eDNA 18S | retro | 0.110 | 0.125 | **0.336** | 0.177 | 0.201 | 0.312 | 0.326 | 0.258 | 0.282 |
-| SFER | causal | -0.072 | 0.237 | 0.301 | 0.236 | 0.247 | 0.312 | 0.311 | 0.311 | **0.322** |
-| SFER | retro | -0.066 | 0.254 | 0.318 | 0.287 | 0.294 | **0.343** | 0.335 | 0.331 | 0.337 |
-| CRCP log1p | causal | -0.003 | 0.033 | -0.008 | -0.005 | 0.015 | **0.091** | 0.078 | 0.017 | 0.016 |
-| MaxN | causal | 0.050 | 0.009 | **0.069** | 0.068 | 0.055 | 0.063 | 0.064 | 0.036 | 0.042 |
-
-**The 2.11 reopening test** (decision log "Stage 1.5 and robustness checks"): D matches A on Chl and
-PACE retention, keeps B/C's NMF k5 and Si, and is not behind A on the focused tests.
-
-| criterion | A | C (best of B/C) | D | D3 | met by |
-|---|---|---|---|---|---|
-| SFER Chl, causal / retro | 0.800 / 0.838 | 0.601 / 0.647 | 0.792 / 0.824 | 0.800 / 0.829 | D, D3 |
-| PACE retention R² visible, test_geo / test_temporal (ridge on raw 0.967 / 0.968) | 0.738 / 0.637 | -0.033 / 0.204 | 0.713 / 0.618 | 0.728 / 0.636 | D3 (D -0.02) |
-| 16S NMF k5 causal (C/e1 0.745) | 0.711 | 0.745 | 0.681 e1, 0.798 e2 | 0.750 e1, 0.816 e2 | D, D3 |
-| 18S NMF k5 causal (C/e2 0.578) | 0.489 | 0.578 | 0.417 e1, 0.567 e2 | 0.451 e1, 0.615 e2 | D3 |
-| SFER Si causal | 0.378 | 0.404 | 0.404 | 0.449 | D, D3 |
-| PACE-era phyto, E1 visible, 16S causal / retro (n 46 / 50, 3 cruises) | 0.154 / 0.113 | -0.071 / -0.056 | 0.008 / 0.113 | -0.049 / 0.168 | mixed |
-| PACE-era phyto, E1 visible, 18S causal / retro | -0.655 / -0.363 | -0.519 / -0.155 | -0.375 / 0.140 | -0.722 / 0.090 | D, D3 on retro |
-| vs MOANA, 18S retro (delta, p better) | -0.139 (0.033) | +0.069 (0.819) | +0.364 (0.958) | +0.314 (0.989) | D, D3 |
-| vs MOANA, 16S retro | -0.449 | -0.618 | -0.448 | -0.393 | none (MOANA 0.562) |
-| fish CRCP over habitat, rotation, seasonal D² | -0.110 | -0.016 | -0.027 | -0.015 | C, D3 |
-| fish MaxN, rotation causal D² (meta 0.134) | 0.099 | 0.089 | 0.086 | 0.091 | A |
-
-Test-year rotation (mean over years of family medians; [years better than A/e1]): A leads most eDNA
-families but D/D3 beat it in 1-4 of 5 years, e.g. 16S NMF k5 causal A 0.705, D3 0.718 [3/5], D 0.695
-[1/5]; 18S NMF k5 retro1 A 0.495, D3 0.556 [5/5], D 0.546 [4/5]; 16S NMF k10 causal A 0.41, D 0.394
-[2/5], D3 0.367 [1/5]. SFER Chl causal A 0.702, D3 0.692 [3/8], D 0.673 [2/8]; Si causal A 0.34,
-D 0.371 [6/8], D3 0.351 [4/8].
-
-**Amplitude check on trained weights** (pass: log-amplitude R² >= 0.95 and relative distance > 0.05):
-
-| level | metric | A | B | C | D | D3 |
-|---|---|---|---|---|---|---|
-| E1 | log-amplitude R² | 0.926 FAIL | 0.985 | 0.984 | 0.897 FAIL | 0.944 FAIL |
-| E1 | log blue/green R² | -1.549 | 0.916 | 0.921 | -1.223 | -0.719 |
-| E1 | relative distance x0.5 / x2.0 | 0.388 / 0.278 | 0.002 / 0.003 FAIL | 0.001 / 0.001 FAIL | 0.684 / 0.567 | 0.599 / 0.469 |
-| token | log-amplitude R² | 0.988 | 0.987 | 0.987 | 0.987 | 0.988 |
-| token | relative distance x0.5 / x2.0 | 0.865 / 0.86 | 0.034 FAIL / 0.052 | 0.034 FAIL / 0.052 | 0.128 / 0.136 | 0.179 / 0.176 |
-
-No run passes both at E1: A, D, D3 respond to brightness but do not encode it linearly enough; B/C
-encode it but are blind to a 2x brightness change. D3 is closest (0.944).
-
-**PACE visible minus dropped** (PACE-era probes, leave-one-cruise-out, 3 cruises): no run shows a
-reliable gain; most intervals include 0. D3 16S causal is worse with PACE (-0.125, interval -0.161..-0.014).
-
-**Fish (focused, rotation):** CRCP D² <= 0 for every feature set (shallow reefs); best D3 seasonal
--0.015 (+0.012 vs habitat). MaxN: metadata alone 0.134 causal beats every embedding (A 0.099, D3 0.091).
-
-**Conclusions:**
-1. D3 (ν 0.3) meets the reopening test: it matches A on Chl (0.800 vs 0.800) and PACE retention (0.728
-   vs 0.738 test_geo; 0.636 vs 0.637 test_temporal), exceeds B/C on NMF k5 (E2) and Si (0.449), and is
-   not behind A on the focused tests (ahead on 18S retro and CRCP; behind on 16S causal and MaxN).
-2. A still has the highest eDNA means on the official split (16S 0.439 vs D3 0.413; 18S 0.328 vs 0.298),
-   but the margin is within year-to-year variation (D3 beats A in 1-5 of 5 rotated years per family).
-3. ν 0.3 is better than ν 0.1 on PACE retention, eDNA means and amplitude; D (ν 0.1) is better on CRCP
-   and SFER retro.
-4. Neither arm passes the E1 amplitude test; D3 nearly does.
-5. PACE adds no measurable skill in any run yet (138 PACE-era eDNA samples, 3 cruises).
-6. 2.11 (A vs D3 for stage 2) is your decision.
+*Moved to RESULTS.md (2026-12-04), verbatim.*
 
 ### A vs D3 on eDNA (scripts/a_vs_d3.py on eval_stage1_5/robust_rotate.csv, 2026-11-28)
 
-Test years 2020-2024; cells = dataset x family x window x test year; median R^2, seq covariates, PACE visible.
-
-| scope | cells | D3 >= A | mean A - D3 | 95 % cells | 95 % years |
-|---|---|---|---|---|---|
-| all windows, both markers | 280 | 32.9 % | +0.0200 | [+0.0144, +0.0254] | [+0.0138, +0.0262] |
-| causal | 70 | 34.3 % | +0.0221 | [+0.0107, +0.0336] | [+0.0082, +0.0389] |
-| retro | 70 | 30.0 % | +0.0261 | [+0.0159, +0.0369] | [+0.0182, +0.0358] |
-| retro1 | 70 | 32.9 % | +0.0107 | [-0.0013, +0.0228] | [+0.0023, +0.0191] |
-| retro3 | 70 | 34.3 % | +0.0210 | [+0.0110, +0.0312] | [+0.0123, +0.0341] |
-| 16S causal / retro / retro1 / retro3 | 35 each | 22.9 / 28.6 / 25.7 / 28.6 % | +0.0321 / +0.0366 / +0.0212 / +0.0261 | all exclude 0 | all exclude 0 |
-| 18S causal / retro / retro1 / retro3 | 35 each | 45.7 / 31.4 / 40.0 / 40.0 % | +0.0121 / +0.0156 / +0.0003 / +0.0160 | causal, retro1 include 0 | causal [-0.0098, +0.0341], retro1 [-0.0110, +0.0101] include 0 |
-
-Per family (mean A - D3 over 4 windows x 5 years; cells with D3 >= A of 20): 16S nmf_k5 -0.0265 (14),
-nmf_k10 +0.0264 (7), nmf_k15 +0.0330 (6), nmf_k20 +0.0506 (0), pc +0.0746 (1), phyto +0.0307 (4),
-taxon +0.0139 (5); 18S nmf_k5 -0.0236 (15), nmf_k10 +0.0263 (7), nmf_k15 +0.0184 (8), nmf_k20 +0.0206 (4),
-pc +0.0067 (9), phyto +0.0222 (5), taxon +0.0064 (7).
-
-- Neither case of the rule: A wins 66 % (causal) / 67 % (all), below 70 %, but the year interval
-  excludes 0 in every pooled scope. A's eDNA lead is real and small (~0.02 R^2 on family medians of
-  ~0.2-0.7), carried by 16S; on 18S the two are tied in causal and retro1.
-- The split is by resolution: D3 wins the coarsest communities (nmf_k5, both markers, 14-15 of 20
-  cells); A wins finer structure (nmf_k20, 16S pc, phyto). D3's other wins (silicate, coarse
-  communities, amplitude on real data, stage-2 fit) stand.
-- One seed per arm; the D5 (nu 0.5) evaluation reruns this comparison.
-- Strict subset check (eval_granite_strict/robust_rotate.csv: the 393 samples within 6.3 km and 3 d of a
-  Granite tile, so 311 training samples instead of 730): D3 >= A in 28.6 % of causal cells, mean A - D3
-  +0.0374, years 95 % [+0.0251, +0.0472]; all windows 21.4 %, +0.0425 [+0.0339, +0.0511]; 16S causal
-  28.6 %, +0.0480 [+0.0313, +0.0647]; 18S causal 28.6 %, +0.0268 [+0.0134, +0.0443]. Per family 18S
-  nmf_k5 is the only one where D3 leads (-0.0086, 10 of 20). On tight matchups A's lead roughly doubles
-  and meets the rule's "A wins clearly" case; on the full set it does not. Not separable here: close
-  matchups favouring A's spectral detail vs the smaller training set favouring A.
-- **Separated (I5, 2026-11-30): it is the training-set size, not closeness.** 20 random subsets of the 913
-  events with the strict set's per-year counts (393; ~311 train per fold) and no closeness filter.
-  The strict re-run reproduced eval_granite_strict exactly (causal mean differs by 2.8e-17).
-
-  | causal (70 cells) | D3 >= A | mean A - D3 | years 95 % |
-  |---|---|---|---|
-  | full set (913) | 34.3 % | +0.0221 | [+0.0082, +0.0389] |
-  | strict subset (393) | 28.6 % | +0.0374 | [+0.0251, +0.0472] |
-  | random 393, mean of 20 seeds | 25.5 % | +0.0375 | [+0.0266, +0.0484] |
-
-  Seed-to-seed spread of the mean +0.0267 to +0.0504 (per seed +0.0255 to +0.0504; D3 >= A 18.6-34.3 %).
-  Size alone explains 101 % of the strict-vs-full gap; 50 % of random subsets have a lead >= strict.
-  All windows (280 cells): full 32.9 % / +0.0200; strict 21.4 % / +0.0425 [+0.0339, +0.0511]; random
-  22.8 % / +0.0409 [+0.0336, +0.0509], spread [+0.0331, +0.0524]; 93 % explained by size, 40 % >= strict.
-  Reading: close matchups add nothing beyond what any 393 events give. A's embedding is easier for a
-  ridge probe with few labels: its lead over D3 grows from ~0.02 (730 training samples) to ~0.04 (311).
-  This is a real advantage for downstream users with few labels. At this size A wins >= 70 % of causal
-  cells in 15 of 20 seeds (pooled year interval excludes 0), i.e. the rule's "A wins clearly" region.
-  The full-set result (between the rule's cases) is unchanged. Same control for D5 after stage1_6:
-  `PREFIX=subsample_d5` (I5).
-- **D5 (ν 0.5) vs A (2026-11-30; eval_stage1_6 and the subsample_d5 array).** Full set (913):
-
-  | A - D5 | D5 >= A | mean A - D5 | years 95 % | cells 95 % |
-  |---|---|---|---|---|
-  | causal (70) | 48.6 % | +0.0044 | [-0.0062, +0.0204] | [-0.0056, +0.0147] |
-  | all windows (280) | 46.1 % | +0.0042 | [+0.0016, +0.0068] | [-0.0010, +0.0090] |
-  | retro / retro1 / retro3 | 42.9 / 48.6 / 44.3 % | +0.0081 / -0.0050 / +0.0092 | | |
-  | 16S causal / 18S causal | 37.1 / 60.0 % | +0.0149 / -0.0060 | [-0.0001, +0.0333] / [-0.0195, +0.0079] | |
-
-  By the rule: tied on eDNA (D5 wins ~half the cells) -> D. Against D3 (34.3 %, +0.0221) ν 0.5 closes
-  most of A's full-set lead. Per family (mean A - D5 over years x windows; cells D5 >= A of 20): D5 wins
-  nmf_k5 (16S -0.0250, 14; 18S -0.0478, 19), 18S nmf_k10 (-0.0192, 16) and 18S pc (-0.0023, 13); A keeps
-  16S pc (+0.0375, 2), 16S nmf_k20 (+0.0274, 4), phyto (16S +0.0192, 4; 18S +0.0221, 7), 18S nmf_k20
-  (+0.0132, 5); the rest are near even. Few labels (393 events, ~311 training): random subsets A - D5
-  causal +0.0198 [+0.0131, +0.0278], D5 >= A 34.6 % (seed spread [+0.0096, +0.0371]; A >= 70 % of cells in
-  5 of 20 seeds); all windows +0.0228 [+0.0202, +0.0269], 31.8 %. Strict subset (the subsample_d5_strict
-  re-run, = the strict run): causal +0.0310, 28.6 %, years [+0.0206, +0.0402]; all windows +0.0276
-  [+0.0140, +0.0422], 28.2 %. Size explains 58 % (causal) / 79 % (all) of the strict-vs-full gap; 10 % / 15 %
-  of random subsets reach the strict lead, so closeness may add a little for D5 (not clear at 20 seeds).
-  Compared with D3 at the same size (+0.0375, 25.5 %), D5 halves A's few-labels lead but does not remove it.
-- **D5 beyond eDNA (eval_stage1_6 probes_summary.csv / robust_bootstrap.csv, official split, PACE
-  visible, sequencing covariates on eDNA; laptop copy eval_results/stage1_6/).** e1 cells, D5 >= D3 / D5 >= A
-  (mean D5 - D3 / D5 - A): all 81 cells 61 / 44 (+0.0196 / +0.0102); edna_16S 20 of 28 / 9 (+0.0224 /
-  -0.0169); edna_18S 21 of 28 / 17 (+0.0245 / +0.0110); fish_crcp 6 of 6 / 5 (+0.0156 / +0.0757);
-  fish_maxn 1 of 3 / 1 (-0.0005 / -0.0057); sfer 13 of 16 / 12 (+0.0111 / +0.0347).
-  Bootstrap vs A (1,000 within-cruise resamples, 95 % excluding 0): D5 13 cells above A, 5 below (D3: 8
-  above, 13 below). D5 keeps D3's gains: silicate above A in all four windows (causal +0.056, retro +0.053,
-  retro1 +0.074, retro3 +0.079; D3 3 of 4), CRCP fish abundance (log1p) +0.10 / +0.11 / +0.24 (causal / retro
-  / seasonal; D3 +0.09 / +0.06 / +0.22), NO3 retro1 +0.093; adds PO4 (causal +0.070, retro +0.041, retro3
-  +0.056). Below A: 16S pc retro1 -0.094, 16S nmf_k10 retro1 -0.102, 16S phyto causal -0.067 and retro3
-  -0.108, 16S taxon causal -0.053 (D3: 9 eDNA 16S cells below). Above A on eDNA: 16S nmf_k10 causal +0.063,
-  18S nmf_k10 retro1 +0.059. Coarse communities (nmf_k5): D5 above D3 in 7 of 8 cells. Chl, fish presence
-  and MaxN level across A / D3 / D5.
-- **D5 amplitude and PACE-era phytoplankton (job 116818, stage1_6 log).** Amplitude, A / D3 / D5: e1
-  log_amplitude_r2_cv 0.987 / 0.986 / 0.987 (all pass >= 0.95; the v1 alpha-1e-2 probe 0.926 / 0.944 / 0.940
-  fails all three, as before); rel_distance x0.5 0.388 / 0.599 / 0.592, x2 0.278 / 0.469 / 0.367 (all pass
-  > 0.05); log_blue_green_r2_cv 0.659 / 0.681 / 0.778 (D5 best; v1 -1.549 / -0.719 / -3.04). Token level
-  log_amplitude 0.988 for all; token rel_distance x0.5 0.865 / 0.179 / 0.199, x2 0.860 / 0.176 / 0.189 (pass).
-  D5 passes every amplitude criterion. Focused phytoplankton groups (PACE era, leave-one-cruise-out, n
-  46-50, 3 cruises; median R^2 [95 % within-cruise bootstrap], PACE visible): 18S causal A -0.655
-  [-0.97, -0.17], D3 -0.722, D5 -0.030 [-0.46, 0.17]; 18S retro A -0.363, D3 0.090, D5 0.145 [-0.15, 0.32];
-  18S retro3 A -0.362, D3 0.109, D5 0.153. 16S causal A 0.154 [-0.14, 0.34], D3 -0.049, D5 0.018; 16S retro
-  A 0.113, D3 0.168, D5 0.079. MOANA (16S) 0.333 causal / 0.562 retro beats every embedding. D5 is the
-  best embedding on 18S groups, but 3 cruises and wide intervals: weak evidence either way.
+*Moved to RESULTS.md (2026-12-04), verbatim.*
 
 ### Pressure tests (job eval_pressure6, 2026-12-01): the year rotation partly measures site recognition
 
-stage1_6 embeddings (A, D3, D5), windows causal / retro / retro1 / retro3, `scripts/pressure_tests.py`
-(means over cells pooled across windows and test years; 95 % intervals resample whole test years).
-
-**(3) Where-and-when baseline, year rotation (eDNA, 280 cells).** Best baseline per cell is `site_season`
-(per-station mean and seasonal cycle) in 276 of 280. Mean values: meta 0.072, meta_rff 0.193, site_season
-0.336, A 0.325, D3 0.305, D5 0.320. Embedding - best baseline: A -0.0118 [-0.0239, +0.0003] (wins 45.4 %),
-D3 -0.0318 [-0.0491, -0.0152] (38.9 %), D5 -0.0160 [-0.0285, -0.0007] (42.1 %). 16S causal: A +0.0066
-[-0.0270, +0.0348] (57.1 %), D3 -0.0255, D5 -0.0083. 18S causal: A -0.0285 [-0.0462, -0.0108], D3 -0.0406,
-D5 -0.0225 [-0.0345, -0.0113]. Under the year rotation no embedding beats memorising station + season.
-
-**(4) Repeated-station leakage.** Share of test samples whose station is in training: randfold 0.97,
-siteout 0.00, blockout 0.00. Mean value randfold / siteout / blockout and the drop to siteout (95 %):
-
-| | 16S randfold / siteout / blockout | drop to siteout | 18S randfold / siteout / blockout | drop to siteout |
-|---|---|---|---|---|
-| meta | 0.079 / 0.014 / -0.078 | +0.065 (83 %) | 0.063 / 0.008 / -0.068 | +0.055 (88 %) |
-| meta_rff | 0.215 / 0.112 / 0.032 | +0.103 (48 %) | 0.143 / 0.060 / 0.014 | +0.084 (58 %) |
-| site_season | 0.362 / -0.029 / -0.060 | +0.391 [+0.359, +0.439] (108 %) | 0.260 / -0.038 / -0.058 | +0.298 (114 %) |
-| A | 0.380 / 0.311 / 0.287 | +0.070 [+0.053, +0.081] (18 %) | 0.261 / 0.219 / 0.191 | +0.042 [+0.036, +0.047] (16 %) |
-| D3 | 0.347 / 0.161 / 0.145 | +0.186 [+0.166, +0.207] (54 %) | 0.244 / 0.103 / 0.075 | +0.141 [+0.128, +0.155] (58 %) |
-| D5 | 0.363 / 0.198 / 0.181 | +0.165 [+0.143, +0.186] (46 %) | 0.257 / 0.135 / 0.116 | +0.122 [+0.111, +0.135] (47 %) |
-
-Drop to blockout: A 16S +0.093 (25 %), 18S +0.070 (27 %); D3 +0.202 (58 %) / +0.168 (69 %); D5 +0.183 (50 %)
-/ +0.141 (55 %). SFER (nutrients + Chl) randfold / siteout / blockout: A 0.236 / 0.173 / 0.186 (drop
-+0.063, 27 %), D3 0.238 / 0.196 / 0.169 (+0.042, 18 %), D5 0.250 / 0.212 / 0.189 (+0.038 [+0.024, +0.050],
-15 %); site_season 0.156 / -0.097 / -0.151, meta_rff 0.122 / -0.012 / 0.017.
-
-**(3) on held-out sites.** siteout means: meta 0.011, meta_rff 0.086, site_season -0.033, A 0.265, D3
-0.132, D5 0.166. Embedding - best baseline (all 280 eDNA cells): A +0.1719 [+0.1500, +0.1959] (wins
-99.3 %), D3 +0.0387 [+0.0098, +0.0686] (65.4 %), D5 +0.0734 [+0.0458, +0.1018] (78.6 %); 16S causal A
-+0.199, D3 +0.053 [-0.004, +0.101], D5 +0.082; 18S causal A +0.161, D3 +0.049, D5 +0.078. blockout: A
-+0.2065 [+0.1809, +0.2346] (100 %), D3 +0.0780 (81.8 %), D5 +0.1157 [+0.0828, +0.1487] (89.6 %).
-
-**Reading.** All three embeddings carry ocean information beyond where and when (they beat every baseline
-on held-out sites), but much of the D arms' eDNA score under the year rotation is site recognition: they
-lose about half of it when the station is new, A loses about a sixth. On new sites A leads D5 on eDNA by
-roughly +0.11 (16S) and +0.08 (18S) (pooled means; paired intervals pending: `a_vs_d3.py --split siteout`).
-On SFER nutrients the D arms keep their lead on new sites (D5 0.212 vs A 0.173 under siteout). D5
-generalises better than D3 (siteout 0.198 vs 0.161 on 16S), so ν is not simply trading generalisation for
-reconstruction. The 2.11 comparison so far (rotation) understated A on eDNA; leave-site-out is the fairer
-headline for eDNA from here on. Why the D arms carry site identity is not tested; one possibility is that
-reconstruction keeps fixed site-specific optical signals (e.g. bottom reflectance on the shallow Keys
-stations).
-
-- **Paired A - D5 on held-out sites (a_vs_d3.py --split, eval_pressure6/robust_spatial.csv, 2026-12-01).**
-  siteout: causal D5 >= A in 1.4 % of 70 cells, mean A - D5 +0.1003, years 95 % [+0.0927, +0.1088]; all
-  windows 2.9 % of 280, +0.0985 [+0.0898, +0.1087]; 16S causal +0.1168 [+0.1097, +0.1228] (0 %), 18S causal
-  +0.0838 [+0.0724, +0.0960] (2.9 %). blockout: causal 1.4 %, +0.0922 [+0.0828, +0.1041]; all windows 3.2 %,
-  +0.0908 [+0.0826, +0.1025]; 16S causal +0.1118, 18S causal +0.0726. Per family (siteout, mean over years x
-  windows; cells D5 >= A of 20): A leads in every family, including nmf_k5 (16S +0.122, 2; 18S +0.103, 0),
-  where D led under the rotation; largest 16S pc +0.151, 16S phyto +0.134; smallest 18S taxon +0.017 (3).
-  By the 2.11 rule applied on held-out sites: A wins clearly (>= 70 % of cells, year interval excludes 0),
-  in both splits and every window. D's coarse-community advantage under the rotation was site recognition.
-  Left for D on new sites: SFER nutrients (D5 0.212 vs A 0.173 siteout, pooled) and CRCP fish (not
-  site-tested; random survey units).
-
-- **All five arms (eval_pressure5, stage1_5 embeddings, 2026-12-02).** A and D3 reproduce eval_pressure6
-  exactly (same embeddings). New: B (JEPA + SIGReg), C (B + PACE residual) and D (C + reconstruction ν 0.1).
-  Mean value randfold / siteout / blockout, drop to siteout:
-
-  | arm (reconstruction weight) | 16S | drop | 18S | drop | SFER |
-  |---|---|---|---|---|---|
-  | B (none) | 0.201 / -0.078 / -0.113 | +0.279 (139 %) | 0.145 / -0.066 / -0.105 | +0.212 (146 %) | 0.170 / -0.030 / -0.150 |
-  | C (none) | 0.208 / -0.048 / -0.077 | +0.257 (123 %) | 0.146 / -0.056 / -0.086 | +0.203 (139 %) | 0.180 / 0.052 / -0.042 |
-  | D (ν 0.1) | 0.342 / 0.156 / 0.127 | +0.186 (54 %) | 0.239 / 0.101 / 0.073 | +0.139 (58 %) | 0.251 / 0.207 / 0.178 |
-  | D3 (ν 0.3) | 0.347 / 0.161 / 0.145 | +0.186 (54 %) | 0.244 / 0.103 / 0.075 | +0.141 (58 %) | 0.238 / 0.196 / 0.169 |
-  | D5 (ν 0.5, pressure6) | 0.363 / 0.198 / 0.181 | +0.165 (46 %) | 0.257 / 0.135 / 0.116 | +0.122 (47 %) | 0.250 / 0.212 / 0.189 |
-  | A (reconstruction only) | 0.380 / 0.311 / 0.287 | +0.070 (18 %) | 0.261 / 0.219 / 0.191 | +0.042 (16 %) | 0.236 / 0.173 / 0.186 |
-
-  Embedding - best baseline under siteout (280 eDNA cells): B -0.1651 [-0.1969, -0.1397] (wins 2.5 %), C
-  -0.1453 [-0.1793, -0.1138] (3.2 %), D +0.0354 [+0.0026, +0.0683] (64.3 %); blockout B -0.1415 (3.6 %), C
-  -0.1139 (4.6 %), D +0.0679 [+0.0306, +0.1053] (76.1 %). Under the rotation B (0.189) and C (0.196) were
-  already at meta_rff (0.193) and far below site_season (0.336).
-  **Reading.** The pure JEPA arms carry no eDNA signal that transfers to a new station: on held-out sites they
-  score below zero, below even lat/lon/season (meta_rff 0.086), so their rotation score was site recognition
-  only. Transfer to new stations rises monotonically with the reconstruction weight (16S siteout: ν 0 -0.08,
-  0.1 0.156, 0.3 0.161, 0.5 0.198, A 0.311), i.e. what generalises comes from the reconstruction objective.
-  Expect D7 between D5 and A on new sites; this supports A for stage 2. SFER is the exception again: D (ν 0.1)
-  is best on new sites (siteout 0.207) and A lowest of the reconstruction arms (0.173), though A leads under
-  blockout over D3.
+*Moved to RESULTS.md (2026-12-04), verbatim.*
 
 ### D7 (ν 0.7) check (eval_stage1_7, 2026-12-03): D7 = D5; A stays the stage-2 model
 
-`a_vs_d3.py` on eval_stage1_7 (a - b, 95 % intervals resampling test years; 280 eDNA cells, 70 causal).
-| comparison | split | b >= a (all / causal) | mean a - b all windows [years] | causal [years] |
-|---|---|---|---|---|
-| A - D7 | siteout | 2.5 % / 0.0 % | +0.0996 [+0.0933, +0.1059] | +0.1003 [+0.0876, +0.1130] |
-| A - D7 | blockout | 1.8 % / 0.0 % | +0.0947 [+0.0903, +0.1015] | +0.0959 [+0.0869, +0.1019] |
-| D5 - D7 | siteout | 46.1 % / 50.0 % | +0.0011 [-0.0039, +0.0061] | -0.0000 [-0.0073, +0.0068] |
-| A - D7 | year rotation | 42.1 % / 45.7 % | +0.0079 [+0.0032, +0.0124] | +0.0089 [-0.0016, +0.0219] |
-
-A - D7 siteout per family: A leads all 14 (16S nmf_k5 +0.127 with D7 >= A in 2 of 20 cells, pc +0.128,
-phyto +0.133, nmf_k20 +0.089, taxon +0.072; 18S nmf_k5 +0.123, taxon +0.018 with 4 of 20). D5 - D7 siteout
-per family: within +/-0.023 (largest 16S pc -0.023, D7 ahead in 16 of 20; 18S nmf_k5 +0.020, D5 ahead in
-18 of 20). Under the rotation A - D7 is the old picture (D7 ahead on nmf_k5: 16S -0.019, 18S -0.050).
-Pressure tests (pressure_tests.py): 16S randfold / siteout / blockout D7 0.363 / 0.202 / 0.182 (D5 0.363 /
-0.198 / 0.181), 18S 0.256 / 0.129 / 0.106 (D5 0.257 / 0.135 / 0.116); drop to siteout D7 44 % (16S), 50 %
-(18S). D7 - best baseline under siteout +0.0723 [+0.0490, +0.0957] (78.6 %; D5 +0.0734), blockout +0.1118
-(92.1 %). SFER D7 0.243 / 0.206 / 0.179 (D5 0.250 / 0.212 / 0.189). Amplitude (amplitude_check.csv): D7 token
-rel. distance x0.5 / x2 0.223 / 0.210 (D5 0.199 / 0.189, A 0.865 / 0.860); E1 0.582 / 0.486; log-amplitude
-R^2 cv E1 0.986, blue/green cv 0.518 (D5 0.778, A 0.659).
-**Reading.** Raising ν from 0.5 to 0.7 changed nothing on new stations: the reconstruction curve is flat
-between D3 and D7 on eDNA (16S siteout 0.161 / 0.198 / 0.202) and the jump is only to A (0.311). D7 fails your
-rule (does not close A's lead, fine families or otherwise). Stage 2 goes ahead with A.
+*Moved to RESULTS.md (2026-12-04), verbatim.*
 
 ### Sensor identity (eval_stage1_7 sensor step, 2026-12-03): E1 tells the sensor apart; A amplifies the gap
 
-`sensor_identity.csv` (eval_results/stage1_7): 28 product pairs x 400 matched same-tile same-day pairs (180-198
-tiles each), up to 8 shared cells per pair, each observation embedded alone. Medians over pair groups
-(paired_2afc / auc / dist_ratio):
-| group | raw (input) | A | D5 | D7 |
-|---|---|---|---|---|
-| MODIS vs other (6 pairs) | 0.990 / 0.991 / 0.51 | 1.000 / 0.999 / 0.49 | 0.968 / 0.932 / 0.15 | 0.996 / 0.997 / 0.19 |
-| cross-family, no MODIS (15) | 0.998 / 0.999 / 0.57 | 0.999 / 0.999 / 0.56 | 0.973 / 0.944 / 0.17 | 0.995 / 0.993 / 0.20 |
-| same family (OLCI A/B, VIIRS x3; 4) | 0.924 / 0.870 / 0.37 | 0.892 / 0.863 / 0.49 | 0.807 / 0.728 / 0.15 | 0.813 / 0.758 / 0.16 |
-Selected pairs: MODIS-VIIRS-SNPP (dt 0.57 h) raw 0.997 / 0.66, A 0.999 / 0.45, D5 0.993 / 0.16. MODIS-OLCI-A
-(dt 3.4 h) raw 0.972 / 0.44, A 0.999 / 0.52, D5 0.897 / 0.14. OLCI-A - PACE AOP raw 0.885 / 0.37, A 0.996 /
-0.66. PACE AOP - VIIRS: A dist_ratio 0.64-0.68 vs raw 0.56-0.63. OLCI-A - OLCI-B raw 0.764, A 0.846, D5 0.857.
-VIIRS-NOAA-20 - SNPP raw 0.999, A 0.854, D5 0.763.
-**Reading.** No arm removes the sensor: a linear probe identifies the sensor from E1 of the same cell and day
-almost perfectly (2AFC >= 0.97 for every cross-family pair, all arms). The size of the shift differs: in A the
-sensor change is about half of the scene-to-scene change (dist_ratio 0.41-0.70), at or above the input's,
-and larger than the input for PACE and OLCI pairs; in D5 / D7 it is 0.12-0.33. So A carries the most sensor
-artefact, D5 the least. Caveats: the encoder sees the band set (wavelengths), so identity is in principle
-always available; high-dimensional linear separability can come from a small consistent offset, so
-dist_ratio, not AUC, is the size measure; MODIS-OLCI pairs include ~3.4 h of real change and different
-geometry. What this test does not show is downstream harm: whether a probe trained on mixed-sensor embeddings
-loses skill on MODIS-only embeddings (historical use). That needs a cross-sensor transfer test.
+*Moved to RESULTS.md (2026-12-04), verbatim.*
 
 ### MODIS-only transfer (eval_transfer7, 2026-12-03): the encoder harmonises sensors; A's eDNA lead survives
 
-`scripts/transfer_test.py` on robust_transfer.csv. Samples with both all-sensor and MODIS-only embeddings: eDNA
-causal 885, retro 880, retro1 418, retro3 713; SFER 2,832 / 2,733 / 1,235 / 2,169; CRCP 2,911 / 2,949; MaxN
-3,286 / 3,434. Means over cells (years 95 %). shift = modis_modis - all_modis; info = all_all - modis_modis.
-
-| split / set | features | all_all | all_modis | modis_modis | shift cost | info cost |
-|---|---|---|---|---|---|---|
-| rotate / eDNA | A | 0.317 | 0.274 | 0.296 | +0.022 [+0.011, +0.037] | +0.021 [+0.018, +0.023] |
-| | D5 | 0.303 | 0.262 | 0.278 | +0.016 [+0.010, +0.022] | +0.026 |
-| | A+D5 | 0.334 | 0.300 | 0.312 | +0.011 [+0.001, +0.022] | +0.022 |
-| | raw | 0.126 | -0.005 | 0.136 | +0.141 [+0.112, +0.168] | -0.010 |
-| siteout / eDNA | A | 0.255 | 0.202 | 0.231 | +0.030 [+0.011, +0.047] | +0.024 |
-| | D5 | 0.148 | 0.117 | 0.136 | +0.019 [+0.013, +0.026] | +0.012 |
-| | A+D5 | 0.234 | 0.199 | 0.216 | +0.017 [+0.006, +0.029] | +0.017 |
-| | raw | 0.103 | -0.090 | 0.104 | +0.194 [+0.143, +0.249] | -0.001 |
-| rotate / SFER | A | 0.205 | 0.180 | 0.201 | +0.021 [-0.009, +0.056] | +0.004 |
-| | D5 | 0.211 | 0.183 | 0.210 | +0.027 [+0.010, +0.047] | +0.001 |
-| | raw | 0.171 | -0.044 | 0.157 | +0.201 [+0.131, +0.276] | +0.014 |
-| siteout / SFER | A | 0.120 | 0.056 | 0.147 | +0.091 [+0.027, +0.170] | -0.028 [-0.063, +0.010] |
-| | D5 | 0.174 | 0.152 | 0.173 | +0.021 [+0.010, +0.033] | +0.001 |
-| | A+D5 | 0.156 | 0.123 | 0.172 | +0.049 [+0.009, +0.091] | -0.016 |
-| | raw | 0.162 | -0.154 | 0.142 | +0.297 [+0.202, +0.392] | +0.019 |
-| rotate / CRCP | A / D5 / A+D5 | 0.290 / 0.309 / 0.317 | 0.264 / 0.301 / 0.300 | 0.276 / 0.274 / 0.289 | A +0.013, D5 -0.027 | |
-| rotate / MaxN | A / D5 / A+D5 | 0.090 / 0.067 / 0.101 | 0.074 / 0.048 / 0.081 | 0.090 / 0.077 / 0.099 | A +0.015, D5 +0.029 | |
-
-A - D5: eDNA siteout all_all +0.107 [+0.100, +0.114] (D5 >= A 1 %), all_modis +0.084 [+0.072, +0.098] (6 %),
-modis_modis +0.095 [+0.082, +0.109] (4 %); eDNA rotate all_modis +0.012 [-0.002, +0.019]. SFER siteout all_all
--0.055 [-0.092, -0.017], all_modis -0.096 [-0.200, -0.032] (64 %), modis_modis -0.026 [-0.076, +0.016].
-CRCP rotate all_modis -0.037 [-0.061, -0.002]; MaxN +0.026 [+0.010, +0.043]. eDNA siteout all_modis per family
-A / A+D5 / D5: nmf_k5 0.434 / 0.422 / 0.298, phyto 0.365 / 0.360 / 0.276, pc 0.074 / 0.080 / -0.016.
-**Reading.** (1) The encoder harmonises sensors: a probe trained on mixed-sensor inputs and applied to
-MODIS-only inputs loses 0.14-0.30 on raw reflectance but only 0.01-0.03 on the embeddings (eDNA), so the
-sensor identity found by the identity test is mostly a small offset, not a different representation.
-(2) A's eDNA lead survives MODIS-only use (+0.084 on new stations). (3) The exception is SFER on new stations:
-A's shift cost is +0.091 (wide interval) and D5's +0.021, matching A's larger sensor shift. Refitting the
-probe on MODIS-only embeddings removes it (A modis_modis 0.147 vs D5 0.173, interval includes 0). (4) The
-other sensors add little over MODIS alone for these labels (info cost <= 0.026). (5) A+D5 is best under the
-rotation (eDNA 0.334) but below A on new stations (0.234 vs 0.255): D5 adds site recognition, not transferable
-signal; paired intervals from concat7. Practical rule for A in historical use: fit probes on MODIS-only
-embeddings (or on both settings together, untested) rather than reusing a mixed-sensor probe.
+*Moved to RESULTS.md (2026-12-04), verbatim.*
 
 ### Granite benchmark (jobs 116743 tile / 116744 strict, 2026-11-28): Granite does not beat our runs
 
-Same eDNA targets, splits, ridge probe and sequencing covariates; median test R^2 per family, PACE visible.
-Granite is one fixed embedding per sample, so its causal and retro values are identical; retro1 / retro3
-differ only through the samples common to every feature set.
-
-Mean over the 7 eDNA families (nmf_k5/10/15/20, pc, phyto, taxon), retro3 window:
-
-| set | 16S Granite | 16S raw | 16S A/e1 | 16S D3/e1 | 18S Granite | 18S raw | 18S A/e1 | 18S D3/e1 |
-|---|---|---|---|---|---|---|---|---|
-| tile (913: train 730, test 183) | 0.249 | 0.210 | 0.456 | 0.399 | 0.124 | 0.086 | 0.351 | 0.317 |
-| strict (<= 6.3 km, <= 3 d; 393: train 311, test 82) | 0.319 | 0.127 | 0.413 | 0.357 | 0.191 | 0.039 | 0.302 | 0.238 |
-
-- Cells where Granite beats stage1_A/e1: tile 0 of 56; strict 1 of 56 (16S phyto retro1, 0.654 vs
-  0.649). Closest strict cells: 16S pc causal 0.291 vs 0.296, 16S nmf_k15 retro1 0.214 vs 0.217,
-  18S taxon 0.074 vs 0.078 (causal).
-- Granite beats stage1_D3/e1 in some strict 16S cells: phyto in every window (0.646-0.654 vs
-  0.512-0.550), nmf_k10 causal (0.313 vs 0.260), pc causal (0.291 vs 0.237). D3 still leads on the
-  family mean.
-- Granite beats raw reflectance and meta almost everywhere, and the B / C arms on many families.
-- The strict subset helps Granite (16S mean 0.249 -> 0.319) and costs us (A/e1 0.456 -> 0.413),
-  but the gap stays ~0.1 R^2 (16S) and ~0.11 (18S). The strict test set is 82 samples (47 with PACE).
-- Spearman (family mean, retro3; from the copied probes_summary.csv): tile 16S Granite 0.573 vs
-  A/e1 0.665, D3/e1 0.633; 18S 0.525 vs 0.608, 0.588; Granite above A/e1 in 0 of 56 cells. Strict
-  16S 0.592 vs 0.614, 0.585; 18S 0.544 vs 0.577, 0.542; Granite above A/e1 in 3 of 56. On the strict
-  subset Granite's ranking skill is close to A and level with D3, so the bootstrap intervals decide
-  whether A's lead there is real.
-- The robustness step (rotation, bootstrap) did not run in 116743/116744: under `python -m` the
-  options --embeddings-from / --extra-features were set only on `__main__`, not on the
-  `oefm.model.evaluate` module robust.py imports ("probes: no embeddings for window ..."). Fixed;
-  rerun with `--steps robust` only.
-- Paired bootstrap on the official 2024 test year (robust_bootstrap.csv, 1,000 resamples within the 4
-  test cruises; difference to stage1_A/e1, 56 eDNA family x window cells each):
-  tile (183 test): Granite mean delta -0.196; interval below 0 in 51 cells, includes 0 in 5, above 0 in
-  none; mean P(better than A) 0.01. strict (82 test): Granite mean delta -0.094; below 0 in 13, includes
-  0 in 43, above 0 in none; mean P(better) 0.13. For scale, D3 vs A on the same cells: tile -0.026
-  (below 0 in 13, none above), strict -0.054 (below 0 in 9, none above). These intervals cover
-  sampling within 4 cruises, not cruise-to-cruise variation (rotation does).
-- Test-year rotation (scripts/a_vs_d3.py --b granite/...; 2020-2024): tile Granite >= A in 0 % of
-  causal cells (1.1 % of all 280), mean A - Granite +0.1444, years 95 % [+0.1240, +0.1683]; strict
-  11.4 % (13.2 %), +0.0757 [+0.0609, +0.0846]. Largest strict gaps 16S nmf_k10 +0.140, 16S pc +0.114,
-  18S nmf_k5 +0.109; smallest 18S taxon +0.014, 16S phyto +0.028.
-- Conclusion: the benchmark gives no reason to stop this training. Remaining caveat: Granite is
-  scored on its own tile choice (whole 12.6 km tile mean-pooled); a sample-centred re-extraction is
-  the last fairness step, unlikely to close a 0.1 gap.
+*Moved to RESULTS.md (2026-12-04), verbatim.*
 
 ### G results (job 116439, 2026-11-23): B/C lose amplitude; arm D gets an amplitude term
-**Amplitude test on trained weights** (design document: log-amplitude R² ≥ 0.95, relative distance > 0.05):
 
-| Level | Metric | A | B | C |
-|---|---|---|---|---|
-| E1 | log-amplitude R² | 0.926 FAIL | 0.985 | 0.984 |
-| E1 | log blue/green R² | −1.549 | 0.916 | 0.921 |
-| E1 | rel. distance ×0.5 | 0.388 | 0.002 FAIL | 0.001 FAIL |
-| E1 | rel. distance ×2 | 0.278 | 0.003 FAIL | 0.001 FAIL |
-| token | log-amplitude R² | 0.988 | 0.987 | 0.987 |
-| token | log blue/green R² | 0.909 | 0.908 | 0.909 |
-| token | rel. distance ×0.5 | 0.865 | 0.034 FAIL | 0.034 FAIL |
-| token | rel. distance ×2 | 0.860 | 0.052 | 0.052 |
-
-- B/C keep amplitude only in a direction of ~0.1–0.3 % of the E1 norm; already the tokenizer
-  output moves only 3–5 % (A 86 %). The JEPA target is encoded by the same tokenizer, so dropping
-  brightness makes targets easier to predict.
-- On real samples it is an information loss, not only a scale: retention (CV R², causal) of log
-  brightness A 0.981, B 0.296, C 0.316 (meta 0.379); band 443 A 0.971, B 0.124, C 0.178; log
-  blue/green A 0.990, B 0.700, C 0.716. A's synthetic E1 failures (0.926; blue/green −1.55) are
-  on uniform synthetic scenes; on real samples A retains both at ≥ 0.98.
-- **Fix in the hybrid (review: "if either failed, fix it in the hybrid too"):** arm D's
-  reconstruction term already needs amplitude; in addition D gets `amp_loss` at κ = 0.1 (linear
-  head D → 2 on the context tokens, target the tokenizer's own two amplitude features per cell).
-  `loss.kappa=0` turns it off. Caveat: D's brightness retention is then partly by construction;
-  the downstream probes and the distance part of the amplitude test are the independent checks.
-
-**Test-year rotation** (mean over test years of the family median R²; [years better than A/e1]):
-
-| Target | A/e1 | B/e1 | C/e1 | best other |
-|---|---|---|---|---|
-| 16S NMF k5 causal | 0.705 | 0.575 | 0.608 [1/5] | – |
-| 16S phyto CLR causal | 0.584 | 0.421 | 0.424 | seq 0.463 |
-| 18S NMF k5 causal | 0.553 | 0.491 [1/5] | 0.513 [2/5] | B/e2 0.531 [3/5], C/e2 0.539 [3/5] |
-| 18S phyto CLR causal | 0.365 | 0.241 | 0.249 | seq 0.245 |
-| SFER Chl causal | 0.702 | 0.458 | 0.462 | raw 0.661 |
-| SFER Si causal | 0.340 | 0.337 [4/8] | 0.339 [4/8] | C/e2 0.344 [4/8] |
-| SFER PO4 causal | −0.025 | −0.074 | −0.073 | B/e2 0.057, C/e2 0.055 [8/8] |
-| CRCP log1p causal | −0.287 | −0.067 | −0.088 | C/e2 −0.034 |
-| MaxN causal | 0.083 | 0.018 | 0.038 | A/e3 0.084 |
-
-- Sequencing covariates alone (`seq`) explain the phytoplankton CLR about as well as B/C
-  (16S 0.463, 18S 0.245): platform and depth shift group shares.
-- The stage 1 Si advantage of B/C is gone over years (≈ A). PO4 B/C E2 wins 8/8 but at R² ≈ 0.05.
-- Official split bootstrap (95 %): SFER Chl A 0.800 (0.77, 0.83), B 0.573 (0.52, 0.63), C 0.601
-  (0.54, 0.65), raw 0.740 (0.70, 0.78); 16S NMF k5 A 0.711 (0.64, 0.78), C 0.745 (0.67, 0.79).
-- CRCP intervals were degenerate (e.g. 0.016 (0.02, 0.02)): CRCP groups were primary sample units,
-  which are random per survey (3,018 samples, 2,406 units), so every group had one sample. Fixed:
-  0.1° blocks, 62 groups of median 30 (`group_of`). MaxN PACE-era R² differences (−59 … +9) come
-  from near-zero variance in small month groups; uninterpretable, superseded by focused fish.
-
-**PACE-era visible − dropped (probes trained on PACE-era samples):** every E1 interval includes 0
-except negative ones (16S phyto causal B/e3 −0.197 (−0.32, −0.06); 18S phyto causal A/e1 −0.179
-(−0.34, −0.02)). No arm shows a PACE gain.
-
-**Focused phyto** (PACE-era, leave-one-cruise-out, 3 cruises; MOANA ±3 d for causal, ±1 d for
-retro; n = 46 causal, 50 retro after requiring PACE and a MOANA matchup): median R² over groups
-
-| Features | 16S causal | 16S retro | 18S causal | 18S retro |
-|---|---|---|---|---|
-| MOANA | 0.333 (0.18, 0.46) | 0.562 (0.40, 0.70) | −0.077 | −0.224 |
-| raw visible | 0.065 | −0.008 | −0.306 | −0.475 |
-| A/e1 visible | 0.154 (−0.14, 0.34) | 0.113 | −0.655 | −0.363 |
-| B/e1 visible | 0.078 | 0.005 | −0.706 | −0.291 |
-| C/e1 visible | −0.071 | −0.056 | −0.519 | −0.155 |
-| meta | −0.471 | −0.324 | −0.068 | −0.079 |
-
-- MOANA (Pro, Syn, picoeukaryote cells) beats every embedding on 16S (E1 − MOANA: A −0.18
-  (−0.51, 0.10), B −0.26 (−0.62, −0.10), C −0.40 (−0.62, −0.25) causal; all three below in retro,
-  p_better ≤ 0.0005). Nothing predicts 18S groups across cruises (all ≤ 0; C/e1 retro vs MOANA
-  +0.069 (−0.04, 0.27)).
-- E1 visible − dropped: point values were NaN (ordering bug, fixed); intervals all include 0
-  except A/e1 18S retro (−0.54, −0.03).
-- ±1/±3 d embedding windows come in I (they need new embeddings).
-
-**Focused fish** (Poisson ridge, habitat covariates in every model; official split): median over species
-
-| Features | CRCP D² | CRCP D² level-free | CRCP Spearman | MaxN D² | MaxN Δ vs habitat (95 %) |
-|---|---|---|---|---|---|
-| habitat | 0.097 | 0.162 | 0.401 | 0.069 | 0 |
-| meta | 0.150 | 0.195 | 0.477 | 0.093 | +0.024 (−0.001, 0.063) |
-| raw | 0.121 | 0.154 | 0.428 | 0.069 | −0.000 (−0.03, 0.03) |
-| A/e1 | 0.102 | 0.168 | 0.470 | 0.075 | +0.006 (−0.02, 0.05) |
-| B/e1 | 0.123 | 0.194 | 0.416 | 0.100 | +0.030 (0.003, 0.054) |
-| C/e1 | 0.131 | 0.189 | 0.424 | 0.099 | +0.030 (0.006, 0.059) |
-
-- Year rotation: CRCP D² is negative for every set (habitat −0.024) but level-free 0.11–0.14 and
-  Spearman 0.33–0.38: the stage 1 negative R² is a year-level shift, as the review suspected.
-  MaxN rotation: meta 0.134, A 0.099, C 0.089, raw 0.085, B 0.071, habitat 0.054.
-- Embeddings add a little over habitat (MaxN B/C +0.03, interval above 0) but not more than
-  position and season (meta). CRCP intervals were degenerate (group bug above).
+*Moved to RESULTS.md (2026-12-04), verbatim.*
 
 ### Second review: what PACE can see, fish over habitat, two reconstruction weights (2026-11-23)
 Built after a second pasted review (steps G0, G, H, I). Code: `oefm/model/focused.py`
@@ -1951,192 +1514,8 @@ B/C's NMF k5 and Si, and is not behind A on the focused tests: PACE-era phytopla
 visible vs dropped, vs MOANA) and fish added value over habitat. If both D runs trail A on those, A stands.
 
 ### Stage 1 results (job 116376, 2026-11-22): arm A (masked reconstruction) leads on every measure
-Frozen final weights (step 30,000) of all three arms. CSVs on the laptop in
-`multimodal_seusmbol/eval_results/stage1/` (outside the repo). The SFER probes are missing (bug,
-rerun F2), so the main PACE on/off test is still to come.
 
-**Embeddings.** 10,725 unique evaluation places/times. 10,021 (causal window) and 9,996 (retro)
-have a valid observation in the 3 × 3 cells; 2,006 and 2,098 of those include PACE. Effective
-rank at the evaluation samples (causal, PACE visible; other settings within ±3):
-
-| Arm | E1 (512) | E2 (512) | E3 (1024) |
-|---|---|---|---|
-| A | 115.9 | – | 280.0 |
-| B | 103.2 | 243.1 | 119.4 |
-| C | 127.1 | 244.2 | 151.4 |
-
-No collapse in any arm. In training, arm C's E1 rank was 212 on training batches.
-
-**Probes, median test R² per target family.** Settings:
-- causal window, PACE visible;
-- eDNA with the sequencing covariates;
-- targets with test spread < 0.25 × training spread left out (three of them).
-
-Test sets: eDNA 183 samples (2024), CRCP 1,057, MaxN 616.
-
-| Dataset | Family | meta | raw | A/e1 | A/e3 | B/e1 | B/e2 | C/e1 | C/e2 |
-|---|---|---|---|---|---|---|---|---|---|
-| 16S | NMF k5 | 0.269 | 0.376 | 0.711 | 0.679 | 0.645 | 0.680 | **0.745** | 0.678 |
-| 16S | NMF k10 | 0.188 | 0.171 | **0.423** | 0.411 | 0.186 | 0.176 | 0.196 | 0.171 |
-| 16S | NMF k15 | 0.151 | 0.125 | **0.389** | 0.354 | 0.137 | 0.144 | 0.056 | 0.141 |
-| 16S | NMF k20 | 0.073 | 0.075 | **0.297** | 0.288 | 0.062 | 0.070 | 0.094 | 0.066 |
-| 16S | PCs | 0.104 | 0.141 | **0.377** | 0.305 | 0.076 | 0.074 | 0.053 | 0.070 |
-| 16S | genera | 0.084 | 0.141 | **0.304** | 0.274 | 0.167 | 0.147 | 0.144 | 0.141 |
-| 18S | NMF k5 | 0.181 | 0.181 | 0.489 | 0.419 | 0.400 | 0.573 | 0.460 | **0.578** |
-| 18S | NMF k10 | 0.151 | 0.071 | 0.417 | **0.418** | 0.165 | 0.203 | 0.183 | 0.203 |
-| 18S | NMF k15 | 0.132 | 0.176 | 0.345 | **0.359** | 0.121 | 0.124 | 0.110 | 0.126 |
-| 18S | NMF k20 | 0.093 | 0.140 | 0.284 | **0.285** | 0.069 | 0.106 | 0.107 | 0.109 |
-| 18S | PCs | 0.057 | 0.070 | **0.220** | 0.215 | 0.103 | 0.123 | 0.115 | 0.122 |
-| 18S | genera | −0.030 | 0.020 | **0.096** | 0.062 | 0.007 | 0.023 | 0.027 | 0.034 |
-| CRCP | log1p count | 0.016 | 0.040 | −0.568 | −0.067 | 0.040 | 0.060 | 0.041 | **0.067** |
-| MaxN | log1p MaxN | 0.050 | 0.009 | 0.069 | **0.076** | 0.068 | 0.027 | 0.055 | 0.034 |
-
-The same comparison as mean Spearman: A/e1 is highest for every eDNA family.
-
-| Dataset | Family | meta | raw | A/e1 | best of B or C |
-|---|---|---|---|---|---|
-| 16S | NMF k5 | 0.597 | 0.726 | 0.775 | 0.709 |
-| 16S | NMF k20 | 0.383 | 0.396 | 0.543 | 0.450 |
-| 16S | PCs | 0.483 | 0.465 | 0.626 | 0.476 |
-| 18S | NMF k5 | 0.572 | 0.593 | 0.717 | 0.683 |
-| 18S | NMF k20 | 0.446 | 0.501 | 0.574 | 0.476 |
-| 18S | PCs | 0.352 | 0.393 | 0.588 | 0.443 |
-| CRCP | log1p count | 0.254 | 0.281 | 0.290 | 0.318 |
-| MaxN | log1p MaxN | 0.270 | 0.221 | 0.329 | 0.298 |
-
-CRCP presence, mean AUC (causal):
-
-| meta | raw | A/e1 | A/e3 | B/e1 | B/e2 | C/e1 | C/e2 |
-|---|---|---|---|---|---|---|---|
-| 0.542 | 0.612 | 0.642 | 0.628 | 0.626 | 0.624 | 0.631 | 0.624 |
-
-Retro vs causal windows: within a few hundredths for A. B and C are lower in the retro window for
-NMF k5.
-
-**PACE in the probes (visible − dropped).** Mean change in R² on the test samples with usable PACE:
-
-| Dataset | raw | A/e1 | A/e3 | B/e1 | B/e2 | C/e1 | C/e2 |
-|---|---|---|---|---|---|---|---|
-| 16S | −0.049 | −0.003 | +0.005 | −0.001 | 0.000 | −0.002 | 0.000 |
-| 18S | −0.056 | +0.025 | +0.042 | −0.001 | 0.000 | −0.003 | 0.000 |
-| CRCP | +0.004 | −0.235 | −0.038 | −0.003 | 0.000 | −0.005 | 0.000 |
-| MaxN | +0.002 | −0.005 | −0.006 | −0.001 | −0.002 | −0.001 | −0.005 |
-
-Why the eDNA and fish probes can't show a PACE benefit:
-- Their training labels have no PACE (all pre-2024), so a probe never sees PACE-influenced
-  embeddings until the test.
-- A's embeddings move when PACE is present: E1 R² differs by up to 0.72 between settings. For A,
-  PACE-visible is therefore partly a distribution shift (CRCP −0.235).
-- B's and C's E2 barely change: mean |ΔR²| is 0.0001–0.0002.
-
-SFER (346 training samples with PACE) is the fair test of PACE: rerun F2.
-
-**PACE spectral retention.** Ridge decoder from E1 to the normalised PACE spectrum (172 bands,
-346–719 nm). Trained on 1,959 anchors (61,845 cells); tested on 777 anchors each:
-- test_temporal: Apr–Oct 2026, 24,354 cells;
-- test_geo: geographic blocks, 24,512 cells.
-
-R² by band group:
-
-| Model | Setting | geo all | geo UV | geo blue | geo green | geo red | temp all | temp UV | temp blue | temp green | temp red |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| heritage ridge* | – | 0.967 | 0.940 | 1.000 | 0.999 | 0.942 | 0.968 | 0.946 | 1.000 | 0.998 | 0.943 |
-| A | visible | **0.738** | 0.673 | 0.889 | 0.939 | 0.578 | **0.637** | 0.535 | 0.579 | 0.855 | 0.592 |
-| A | hidden | 0.687 | 0.626 | 0.873 | 0.929 | 0.487 | 0.572 | 0.451 | 0.538 | 0.836 | 0.497 |
-| B | visible | −0.126 | −0.449 | −0.287 | 0.500 | −0.248 | 0.188 | 0.077 | 0.003 | 0.565 | 0.139 |
-| B | hidden | −0.119 | −0.437 | −0.282 | 0.507 | −0.240 | 0.190 | 0.076 | 0.005 | 0.570 | 0.138 |
-| C | visible | −0.033 | −0.335 | −0.208 | 0.579 | −0.147 | 0.204 | 0.060 | −0.011 | 0.598 | 0.171 |
-| C | hidden | −0.030 | −0.334 | −0.212 | 0.580 | −0.137 | 0.204 | 0.056 | −0.010 | 0.602 | 0.170 |
-| train mean | – | −0.074 | −0.083 | −0.131 | −0.015 | −0.069 | −0.092 | −0.144 | −0.110 | −0.013 | −0.104 |
-
-RMSE (all bands, normalised units), test_geo / test_temporal: heritage 0.101 / 0.126; A visible
-0.393 / 0.598; A hidden 0.428 / 0.650; B 0.859 / 0.895; C 0.822 / 0.885; train mean
-0.862 / 1.046.
-
-\* The heritage ridge maps the same observation's own heritage bands to its PACE spectrum. It is a
-ceiling for "spectrum given the heritage bands", not a competitor for an embedding.
-
-Reading:
-- A's E1 keeps most of the spectrum.
-- B's and C's E1 keep almost none outside the green, and hiding PACE changes nothing. Their
-  embeddings ignore the PACE observation.
-- C's PACE-residual term did not create retention (C − B: +0.09 geo, +0.02 temporal).
-- A is worse in Apr–Oct 2026 than on the geographic blocks (blue 0.58 vs 0.89). That period has
-  no OLCI (OB.DAAC ends April 2026), and it is outside the training years.
-
-**Sequencing covariates (eDNA).** They raise every feature set. The mean R² of 16S NMF k10 (causal,
-PACE dropped) goes:
-- meta 0.023 → 0.187;
-- A/e1 0.204 → 0.442;
-- B/e2 0.126 → 0.273.
-
-For the strongest target the gain is small (16S NMF k5 A/e1: 0.738 → 0.744).
-
-**Fish.** Weak for all arms. MaxN R² ≤ 0.08, CRCP presence AUC ≤ 0.64.
-
-CRCP counts with A/e1 have a strongly negative R² (−0.57) but the best Spearman and AUC. So the
-ranking carries over but the level does not: the training years are 2018/2021/2022 and the test
-year is 2024. A/e3 (−0.07) is far less affected.
-
-**SFER (F2, 2026-11-23).** Surface samples, test 2025 (464 samples, 459 with PACE). Training
-2018–2024: 2,433 samples (causal) / 2,358 (retro), 346 of them with PACE. Chl has 2,301 training
-labels. Test R² with PACE visible (one target per family, so median = value):
-
-| Target | Window | meta | raw | A/e1 | A/e3 | B/e1 | B/e2 | C/e1 | C/e2 |
-|---|---|---|---|---|---|---|---|---|---|
-| Chl | causal | −0.080 | 0.740 | **0.800** | 0.787 | 0.573 | 0.556 | 0.601 | 0.543 |
-| Chl | retro | −0.080 | 0.771 | **0.838** | 0.808 | 0.610 | 0.555 | 0.647 | 0.539 |
-| Si | causal | −0.012 | 0.338 | 0.378 | 0.404 | 0.406 | **0.411** | 0.404 | 0.400 |
-| Si | retro | −0.011 | 0.360 | 0.387 | 0.387 | **0.408** | 0.405 | 0.407 | 0.395 |
-| NO₃ | causal | −0.016 | −0.079 | 0.013 | 0.016 | −0.044 | 0.022 | −0.044 | **0.026** |
-| NO₃ | retro | 0.003 | −0.049 | 0.022 | 0.022 | 0.023 | 0.040 | 0.039 | **0.044** |
-| PO₄ | causal | −0.178 | −0.049 | 0.012 | −0.029 | 0.008 | **0.073** | 0.029 | 0.066 |
-| PO₄ | retro | −0.176 | −0.064 | 0.026 | −0.042 | **0.107** | 0.082 | 0.083 | 0.076 |
-
-E3: B 0.425 / 0.426 and C 0.516 / 0.530 for Chl; B 0.231 / 0.248 and C 0.319 / 0.334 for Si.
-
-Reading:
-- Chl: A is best. It beats the raw reflectance baseline by +0.06 / +0.07, while B and C fall
-  0.14–0.20 below raw.
-- Si: all arms ≈ 0.38–0.41, raw 0.34–0.36.
-- NO₃ and PO₄: no skill from any feature set (≤ 0.11). Surface nutrients at these stations are
-  mostly not optically expressed. They are the targets Stage 2 (PISCES supervision) is meant to
-  help.
-- PACE on/off for SFER, the fair test (346 training samples with PACE): **no benefit for any arm**.
-  The table shows test R² on the 459 test samples with usable PACE, as dropped → visible (Δ).
-  Training labels: 2,431 (causal) / 2,357 (retro); Chl 2,028 / 1,956.
-
-| Target | Window | raw | A/e1 | A/e3 | B/e1 | B/e2 | C/e1 | C/e2 |
-|---|---|---|---|---|---|---|---|---|
-| Chl | causal | 0.728 → 0.735 (+0.007) | 0.787 → 0.796 (+0.009) | 0.780 → 0.783 (+0.003) | 0.561 → 0.564 (+0.003) | 0.546 → 0.545 (0.000) | 0.589 → 0.591 (+0.002) | 0.531 → 0.531 (0.000) |
-| Chl | retro | 0.769 → 0.766 (−0.003) | 0.839 → 0.833 (−0.005) | 0.811 → 0.804 (−0.007) | 0.602 → 0.600 (−0.002) | 0.544 → 0.544 (0.000) | 0.639 → 0.639 (0.000) | 0.526 → 0.527 (0.000) |
-| Si | causal | 0.315 → 0.326 (+0.011) | 0.382 → 0.365 (−0.017) | 0.393 → 0.392 (−0.001) | 0.398 → 0.394 (−0.004) | 0.399 → 0.399 (0.000) | 0.396 → 0.392 (−0.003) | 0.388 → 0.388 (0.000) |
-| Si | retro | 0.322 → 0.348 (+0.027) | 0.357 → 0.374 (+0.017) | 0.396 → 0.375 (−0.021) | 0.406 → 0.396 (−0.010) | 0.393 → 0.393 (0.000) | 0.414 → 0.395 (−0.019) | 0.383 → 0.383 (0.000) |
-| PO₄ | causal | −0.098 → −0.094 | −0.017 → −0.051 (−0.034) | −0.027 → −0.096 (−0.069) | −0.076 → −0.074 | −0.011 → −0.011 | −0.049 → −0.047 | −0.019 → −0.019 |
-| NO₃ | causal | −0.088 → −0.088 | 0.009 → 0.004 | 0.013 → 0.006 | −0.054 → −0.054 | 0.009 → 0.009 | −0.055 → −0.055 | 0.015 → 0.015 |
-
-  The changes are within ±0.03 everywhere (PO₄ A/e3 −0.07, on a target with no skill).
-
-  Why PACE adds nothing here:
-  - PACE presence is not where the information gain is: the embeddings already reach R² 0.80–0.84
-    on Chl from the heritage sensors.
-  - Only 14% of the probe's training samples carry PACE.
-  - B/E2 and C/E2 do not respond to PACE at all (Δ 0.000), consistent with the retention result.
-
-  The PACE question for this phase: hyperspectral PACE does not improve these frozen-embedding
-  probes in Stage 1.
-
-**Summary for 2.11:**
-- A wins the eDNA probes in 10 of 12 families (median R²).
-- B or C wins 16S NMF k5 (C/e1 0.745 vs A 0.711) and 18S NMF k5 (C/e2 0.578 vs A 0.489), by small
-  margins.
-- A is the only arm that retains PACE spectra (0.74 / 0.64 vs ≤ 0.20).
-- SFER Chl: A 0.80 / 0.84 vs B/C ≤ 0.65 (raw 0.74 / 0.77). Si: tie. NO₃/PO₄: no skill.
-- PACE visible vs dropped: no gain on SFER (|Δ| ≤ 0.03 for Chl and Si, every arm), eDNA or fish.
-- Recommendation: A. It is best or tied on every probe family except 16S/18S NMF k5, and it is the
-  only arm that retains PACE spectra.
-
-Each entry gives the decision, the evidence, the reasoning, and what would reopen it. Newest first.
+*Moved to RESULTS.md (2026-12-04), verbatim.*
 
 ### Stage 1 model: design document v1, with your adjustments (2026-11-12)
 **Source.** "Ocean Foundation Model Design Decisions.md" (repo root), "Implementation specification
@@ -2556,6 +1935,7 @@ Newest first. Add a line when something notable happens.
 |---|---|---|
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
+| 2026-12-04 | 117855 (eval_concat7) | A + D5 concatenated: eDNA A - (A+D5) siteout +0.0210 [+0.0172, +0.0237] (A+D5 >= A 24.3 %), blockout +0.0142; SFER siteout A+D5 - A: Chl +0.013, Si +0.024 [-0.001, +0.052], PO4 +0.045 and NO3 +0.021 (both R^2 < 0). Fails your rule: not offered. Granite on held-out stations: A - Granite siteout +0.1229 [+0.0880, +0.1625] (Granite >= A 1.8 %), blockout +0.1166. RESULTS.md created (results moved out of this file verbatim); sensor-identity wording corrected (D5 MODIS-OLCI 2AFC 0.897, not >= 0.97) |
 | 2026-12-03 | (prep crop physics) | L3a ✅ v3 physics cube (tiles/v3/physics/pilot_florida_gulf/): 13 variables, days with data sst / sst_error 99.1 %, wind u / v / speed 97.8 %, precip 99.1 %, adt / sla / geo_u / geo_v 99.2 %, current_u / v 99.1 %, mld 99.8 % (glorys_mld:mlotst, 111 files cropped). v3 PISCES targets built (targets: 2 outputs, v2 + v3). Next: L3d benchmark |
 | 2026-12-03 | 118132 | MLD inventory ✅ 111 monthly subsets, 0 days uncovered: GLORYS MY runs to 2026-10-27, anfc (cmems_mod_glo_phy_anfc_0.083deg_P1D-m) from 2022-06-01; no interim dataset needed. Catalogue no longer knows cmems_obs-mob_glo_phy-cur_my_0.25deg_P1D-m (GlobCurrent MY): pilot unaffected (116 files already verified), fix the ID before a new region. Built scripts/physics_features.py (P control: physics at the sample, downstream) |
 | 2026-12-03 | 117967 / 117968 / 117969 | MLD inventory ❌ DatasetNotFound cmems_mod_glo_phy_myint_0.083deg_P1D-m (whole inventory stopped); download had nothing to fetch; prep crop+physics+targets running (its physics cube will have no MLD: rerun physics after the MLD download). Fixed: unknown CMEMS IDs skipped with a warning; interim ID removed until confirmed |
