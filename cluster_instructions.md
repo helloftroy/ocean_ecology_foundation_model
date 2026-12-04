@@ -1125,6 +1125,16 @@ renamed **P** (physics input), **N** (nutrient decoder), **PN** (both): "D" is t
   exceeds the seed-to-seed spread of the two A baselines, holds in >= 75 % of held-out cruises, and beats
   the location-and-season baselines. Control = baseline A plus seed variance; a shuffled-target training
   run only if a gain is marginal.
+- **P control, physics added downstream (your decision 2026-12-03):** `scripts/physics_features.py` reads
+  each physics variable at the sample (sample day, 30-day mean, 30-day maximum MLD) from the v3 cube. P is
+  compared with `<A>/e1+physics/all` (and `physics/all` alone is the design's "direct physical variables"
+  baseline). If A + downstream physics matches P, pretraining with physics adds nothing a user could not
+  add at the end; if physics fields matter a lot either way, they are still offered to users, and building
+  them in from the start may be simpler to ship (your note) - decided on the results.
+- **Embeddings are per sample, not per tile:** E1 is averaged over the 3 x 3 cells (~3.6 km) around the
+  sample's own 1.2 km cell, from a context spanning the 38.4 km tile; physics tokens are per 9.6 km coarse
+  cell. Samples in one tile on one day share an embedding only when within a few km. Final tile sizing is
+  still open (your note).
 - **N is never scored against PISCES** (circular). Its readouts: measured SFER nutrients, eDNA, and the
   residual-phosphate test (does adding PISCES phosphate to E1 still improve the eDNA / SFER probes? It
   should help less if N worked): the cleanest readout of whether the decoder put nutrient information in E1.
@@ -2546,6 +2556,7 @@ Newest first. Add a line when something notable happens.
 |---|---|---|
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
+| 2026-12-03 | 118132 | MLD inventory ✅ 111 monthly subsets, 0 days uncovered: GLORYS MY runs to 2026-10-27, anfc (cmems_mod_glo_phy_anfc_0.083deg_P1D-m) from 2022-06-01; no interim dataset needed. Catalogue no longer knows cmems_obs-mob_glo_phy-cur_my_0.25deg_P1D-m (GlobCurrent MY): pilot unaffected (116 files already verified), fix the ID before a new region. Built scripts/physics_features.py (P control: physics at the sample, downstream) |
 | 2026-12-03 | 117967 / 117968 / 117969 | MLD inventory ❌ DatasetNotFound cmems_mod_glo_phy_myint_0.083deg_P1D-m (whole inventory stopped); download had nothing to fetch; prep crop+physics+targets running (its physics cube will have no MLD: rerun physics after the MLD download). Fixed: unknown CMEMS IDs skipped with a warning; interim ID removed until confirmed |
 | 2026-12-03 | – | L3b/c built: arm A + stage2 physics (PhysicsTokens, 2 zero-init cross-attention fusion blocks, dropout 0.3), linear nutrient head on coarse-pooled E1 with loss-ratio calibration (200 steps), evaluation --pace nophys / --with-paces / concat after extras, scripts/pisces_features.py and residual_phosphate.py, benchmark.sbatch OVERRIDES/TAG. 99 tests pass. Steps L3d (benchmark), L4 (runs) |
 | 2026-12-03 | – | L3a built: physics cube and PISCES targets on v3 tiles (per-tile zone projections), PISCES per 4 x 4 coarse cell, GLORYS MLD product + physics variable (origin model, log), physics normalisation and origin in the cube, loader returns coarse targets; prep.sbatch gains `targets` and PRODUCTS for crop. 92 tests pass |

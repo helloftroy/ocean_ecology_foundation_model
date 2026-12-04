@@ -109,6 +109,44 @@ class TestStage2Eval(unittest.TestCase):
             self.assertTrue(np.isnan(f["pisces/po4"][2, 0]))                       # outside the cube's days
             self.assertEqual(f["pisces/po4no3"].shape, (3, 2))
 
+    def test_physics_features(self):
+        import zarr
+
+        from oefm import catalog as C
+        from oefm.config import load_config
+        from oefm.loader import v3_region_tiles
+
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"OEFM_TILE_STORE": "v3"}):
+            cfg = load_config()
+            cfg.raw["processing"]["v3_root"] = d
+            from oefm.physics import physics_path
+
+            tiles = v3_region_tiles(cfg)[:2]
+            p = physics_path(cfg)
+            p.parent.mkdir(parents=True)
+            z = zarr.open_group(str(p), mode="w")
+            nd = 40
+            vals = np.zeros((nd, 2, 2, 4, 4), "f4")
+            vals[:, 1, 0] = np.arange(nd)[:, None, None]                   # sst rises 1 per day
+            vals[:, 1, 1] = 10.0
+            vals[25, 1, 1] = 100.0                                         # one deep mixed-layer day
+            vals[38:, 1, 0] = np.nan                                       # last two days of sst missing
+            z.create_dataset("values", data=vals)
+            z.attrs.update({"tile_ids": tiles, "day0": "2024-01-01", "coarse_cells": 4,
+                            "variables": [{"name": "sst"}, {"name": "mld"}],
+                            "norm": {"sst": {"mean": 0.0, "std": 1.0}, "mld": {"transform": "log", "mean": 0.0, "std": 1.0}}})
+            zk, ix, iy = C.parse_tile_id(tiles[1])
+            lon, lat = C.tile_lonlat(C.zone_map()[zk], ix, iy)
+            pts = pd.DataFrame({"lat": [lat[20, 5], 60.0], "lon": [lon[20, 5], 0.0],
+                                "time_utc": ["2024-02-09T12:00:00Z", "2024-02-09T12:00:00Z"]})   # day 39
+            f = _script("physics_features").features(cfg, pts)
+            self.assertEqual(f["physics/all"].shape, (2, 5))
+            self.assertTrue(np.isnan(f["physics/all"][1]).all())              # outside the cube
+            if C.point_tile(float(lat[20, 5]), float(lon[20, 5]))[0] == tiles[1]:
+                self.assertAlmostEqual(float(f["physics/now"][0, 0]), 37.0)    # latest available within 3 days
+                self.assertAlmostEqual(float(f["physics/30d"][0, 0]), np.mean(np.arange(10, 38)), places=4)
+                self.assertAlmostEqual(float(f["physics/all"][0, 4]), np.log(100.0), places=4)   # 30-day max MLD
+
 
 if __name__ == "__main__":
     unittest.main()
