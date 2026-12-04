@@ -45,8 +45,10 @@ v3 is read into the same sample format, reproducing v2's training-mask reflectan
               every overlapping pixel)
 The training tile set is the catalog_v1 tiles whose 1.2 km cell centres touch a config region, each
 location once (a tile is kept in the zone that owns its centre). valid_fraction in the v3 index is the
-share of cells with clean pixels (v2's meaning; 300 m cells for OLCI). Physics and PISCES targets are
-not tiled into catalog_v1 yet (stage 2, L3): physics / targets are off for v3.
+share of cells with clean pixels (v2's meaning; 300 m cells for OLCI). Physics and PISCES targets come
+from the v3 cubes (<v3_root>/physics|targets/<phase>/, built by `prep` with OEFM_TILE_STORE=v3); a tile
+outside a cube gets physics / targets None. Targets add the 4 x 4 coarse-cell values (stage-2 nutrient
+head): pisces.coarse_normalized (3, K, K), pisces.coarse_coverage (K, K).
 """
 
 from __future__ import annotations
@@ -55,6 +57,7 @@ import hashlib
 import os
 import warnings
 from collections import OrderedDict
+from functools import lru_cache
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -161,13 +164,29 @@ class ZoneTiles:
         self.iy = np.array([p[2] for p in parsed], "i4")
 
 
+def label_grids(cfg: Config) -> list:
+    """The grids geographic_labels works on: the v2 pilot grids, or the v3 region tiles per zone."""
+    if tile_store(cfg) == "v3":
+        by_zone: dict[str, list[str]] = {}
+        for t in v3_region_tiles(cfg):
+            by_zone.setdefault(t.split(":")[0], []).append(t)
+        return [ZoneTiles(z, ts) for z, ts in sorted(by_zone.items())]
+    return grids(cfg)
+
+
 def v3_region_tiles(cfg: Config, step_deg: float = 0.05) -> list[str]:
     """catalog_v1 tiles with a 1.2 km cell centre inside a config region, each kept only in the zone
     that owns its centre (point rule), so a location is in the training set once."""
+    regions = tuple(sorted(cfg.regions.values(), key=lambda r: r.key))
+    return list(_region_tiles(regions, float(step_deg)))
+
+
+@lru_cache(maxsize=16)
+def _region_tiles(regions: tuple, step_deg: float) -> tuple[str, ...]:
     from . import catalog as C
 
     out = set()
-    for r in cfg.regions.values():
+    for r in regions:
         la = np.arange(r.south, r.north + step_deg, step_deg)
         lo = np.arange(r.west, r.east + step_deg, step_deg)
         LO, LA = np.meshgrid(lo, la)
@@ -184,7 +203,7 @@ def v3_region_tiles(cfg: Config, step_deg: float = 0.05) -> list[str]:
                     clon, clat = C.tile_lonlat(z, ix, iy, n=1)
                     if C.zone_of(clat.ravel(), clon.ravel())[0] == zk:
                         out.add(C.tile_id(zk, ix, iy))
-    return sorted(out)
+    return tuple(sorted(out))
 
 
 V3_INDEX_COLUMNS = ["tile_id", "zone", "product", "family", "granule_key", "output_path", "row", "time_utc",
@@ -292,7 +311,6 @@ class TileSequences:
                 by_zone.setdefault(t.split(":")[0], []).append(t)
             self.grids = [ZoneTiles(z, ts) for z, ts in sorted(by_zone.items())]
             self.grid = self.grids[0] if self.grids else None
-            physics = targets = False          # not in catalog_v1 yet (stage 2, L3)
         else:
             self.grids = grids(cfg)
             self.grid = self.grids[0]
@@ -473,6 +491,8 @@ class TileSequences:
             z = zarr.open_group(str(p), mode="r")
             self._phys = (z, date.fromisoformat(z.attrs["day0"]), {t: k for k, t in enumerate(z.attrs["tile_ids"])})
         z, day0, tix = self._phys
+        if tile_id not in tix:
+            return None
         n = int(self.seq["physics_lookback_days"])
         d_anchor = (datetime.fromtimestamp(anchor_t, timezone.utc).date() - day0).days
         d_from = d_anchor - n + 1
@@ -482,7 +502,7 @@ class TileSequences:
         if b > a:
             vals[a - d_from: b - d_from] = z["values"][a:b, k]
         return {"values": vals, "day_offset": np.arange(-n + 1, 1), "available": np.isfinite(vals).any(axis=(2, 3)),
-                "variables": [v["name"] for v in z.attrs["variables"]], "hidden": False,
+                "variables": [v["name"] for v in z.attrs["variables"]], "hidden": False, "norm": z.attrs.get("norm"),
                 "static": np.asarray(z["static"][k])}
 
     def _targets(self, tile_id: str, anchor_t: float) -> dict[str, Any] | None:
@@ -501,12 +521,16 @@ class TileSequences:
             self._tg = (z, date.fromisoformat(z.attrs["day0"]), {t: k for k, t in enumerate(z.attrs["tile_ids"])})
         z, day0, tix = self._tg
         d = (datetime.fromtimestamp(anchor_t, timezone.utc).date() - day0).days
-        if not 0 <= d < z["values"].shape[0]:
+        if not 0 <= d < z["values"].shape[0] or tile_id not in tix:
             return None
         k = tix[tile_id]
-        return {"pisces": {"values": np.asarray(z["values"][d, k]), "normalized": np.asarray(z["normalized"][d, k]),
-                           "coverage": float(z["coverage"][d, k]), "source": int(z["source"][d]),
-                           "variables": list(z.attrs["variables"])}}
+        out = {"values": np.asarray(z["values"][d, k]), "normalized": np.asarray(z["normalized"][d, k]),
+               "coverage": float(z["coverage"][d, k]), "source": int(z["source"][d]),
+               "variables": list(z.attrs["variables"])}
+        if "normalized_coarse" in z:
+            out["coarse_normalized"] = np.asarray(z["normalized_coarse"][d, k])
+            out["coarse_coverage"] = np.asarray(z["coverage_coarse"][d, k])
+        return {"pisces": out}
 
     def _static(self, tile_id: str) -> dict[str, np.ndarray]:
         import zarr

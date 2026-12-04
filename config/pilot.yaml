@@ -228,6 +228,18 @@ physical:
     variables: all
     origin: observation_based_analysis
     resolution: "0.125 deg, daily"
+  glorys_mld:
+    variable: mixed-layer depth (mlotst, density criterion), MODELED
+    source: copernicus_marine
+    product_id: GLOBAL_MULTIYEAR_PHY_001_030 / GLOBAL_ANALYSISFORECAST_PHY_001_024
+    datasets:   # reanalysis, then its interim extension, then the operational analysis
+      - cmems_mod_glo_phy_my_0.083deg_P1D-m
+      - cmems_mod_glo_phy_myint_0.083deg_P1D-m
+      - cmems_mod_glo_phy_anfc_0.083deg_P1D-m
+    variables: [mlotst]
+    origin: model_reanalysis
+    resolution: "1/12 deg, daily mean"
+    notes: "Stage 2 physics input (2026-12-03, your decision): the 30-day maximum MLD was the most consistent physics signal in R24-R27. Model output: tagged origin=model in the physics cube."
   cmems_globcurrent:
     variable: total surface and 15 m currents (geostrophic + Ekman + tidal components)
     source: copernicus_marine
@@ -390,13 +402,14 @@ processing:
       - {name: wind_u,     products: [ccmp_wind],                candidates: [uwnd, u]}
       - {name: wind_v,     products: [ccmp_wind],                candidates: [vwnd, v]}
       - {name: wind_speed, products: [ccmp_wind],                candidates: [ws, w]}
-      - {name: precip,     products: [imerg_final, imerg_late],  candidates: [precipitation, precipitationCal]}
+      - {name: precip,     products: [imerg_final, imerg_late],  candidates: [precipitation, precipitationCal], transform: log1p}
       - {name: adt,        products: [cmems_sealevel],           candidates: [adt]}
       - {name: sla,        products: [cmems_sealevel],           candidates: [sla]}
       - {name: geo_u,      products: [cmems_sealevel],           candidates: [ugos]}
       - {name: geo_v,      products: [cmems_sealevel],           candidates: [vgos]}
       - {name: current_u,  products: [cmems_globcurrent],        candidates: [uo]}
       - {name: current_v,  products: [cmems_globcurrent],        candidates: [vo]}
+      - {name: mld,        products: [glorys_mld],               candidates: [mlotst], origin: model, transform: log}
     static:
       - {name: depth,      products: [gebco],                    candidates: [elevation], negate: true}
 

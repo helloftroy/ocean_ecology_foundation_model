@@ -7,6 +7,10 @@ PISCES nutrients -> tiles/<version>/targets/pisces_daily.zarr
     normalized  (day, tile, 3) float32  (log(x + eps) - mean) / std, mean/std from the training
                 partition only (training tiles, training period)
     source      (day,)         int8     0 = multi-year reanalysis, 1 = analysis/forecast, -1 = none
+    values_coarse, normalized_coarse  (day, tile, 3, K, K)  the same per coarse cell (K = 4: 8 x 8 of the
+                tile's 32 x 32 cells each; the grid of the stage-2 nutrient head), same normalisation
+    coverage_coarse  (day, tile, K, K)
+v3 tile store: built on the catalog_v1 region tiles, -> <v3_root>/targets/<phase>/pisces_daily.zarr.
 These are TARGETS ONLY. The loader returns them under sample['targets'] when asked; they are never
 part of sample['obs'] or sample['physics']. At 0.25 deg a tile holds 1-4 model cells, so the
 target is a tile-level value, not a per-pixel field.
@@ -37,24 +41,40 @@ EPS = {"po4": 0.01, "no3": 0.01, "si": 0.1}  # mmol m-3, for the log transform
 
 
 def targets_path(cfg: Config) -> Path:
+    from .loader import tile_store
+
+    if tile_store(cfg) == "v3":
+        from .tiling3 import v3_root
+
+        return v3_root(cfg) / "targets" / str(cfg.raw.get("phase", "default")) / "pisces_daily.zarr"
     return tiles_root(cfg) / "targets" / "pisces_daily.zarr"
 
 
-def _cell_points(cfg: Config, grid: TileGrid) -> tuple[np.ndarray, np.ndarray]:
+def _cell_points(cfg: Config, grid) -> tuple[np.ndarray, np.ndarray]:
     lon = np.zeros((grid.n_tiles, grid.tc * grid.tc))
     lat = np.zeros_like(lon)
     for t, (ix, iy) in enumerate(zip(grid.ix, grid.iy)):
-        lo, la = grid.cell_centres(int(ix), int(iy))
+        lo, la = grid.cell_centres(t) if hasattr(grid, "projs") else grid.cell_centres(int(ix), int(iy))
         lon[t], lat[t] = lo.ravel(), la.ravel()
     return lon, lat
 
 
-def pisces_file(args: tuple[str, str]) -> dict[str, Any]:
-    cfg_path, path = args
+def _coarse_cells(s: np.ndarray, tc: int, k: int) -> np.ndarray:
+    """[tiles, tc*tc] cell values -> [tiles, k, k, (tc/k)^2] (row 0 = south)."""
+    b = tc // k
+    return s.reshape(-1, k, b, k, b).transpose(0, 1, 3, 2, 4).reshape(-1, k, k, b * b)
+
+
+def pisces_file(args: tuple) -> dict[str, Any]:
+    cfg_path, path = args[:2]
+    tile_ids = args[2] if len(args) > 2 else None
     import xarray as xr
 
+    from .physics import frames_from_ids
+
     cfg = load_config(cfg_path)
-    grid = TileGrid(cfg)
+    grid = frames_from_ids(tile_ids) if tile_ids is not None else TileGrid(cfg)
+    k = int(cfg.raw["processing"]["physics"]["coarse_cells"])
     qlon, qlat = _cell_points(cfg, grid)
     out: dict[str, Any] = {"path": path, "days": {}}
     src = 1 if "anfc" in Path(path).name else 0
@@ -68,18 +88,22 @@ def pisces_file(args: tuple[str, str]) -> dict[str, Any]:
             lat, lon = np.asarray(ds[la].values, "f8"), np.asarray(ds[lo].values, "f8")
             t = np.asarray(ds["time"].values).astype("datetime64[D]")
             for i, d in enumerate(t):
-                vals, cov = [], None
+                vals, cov, cvals, ccov = [], None, [], None
                 for v in VARS:
                     da = ds[v]
                     if "depth" in da.dims:
                         da = da.isel(depth=0)
                     f = np.asarray(da.isel(time=i).transpose(la, lo).values, "f8")
                     s = bilinear(f, lat, lon, qlat.ravel(), qlon.ravel()).reshape(qlat.shape)
+                    sc = _coarse_cells(s, grid.tc, k)
                     with warnings.catch_warnings():
                         warnings.simplefilter("ignore", RuntimeWarning)
                         vals.append(np.nanmean(s, axis=1))
+                        cvals.append(np.nanmean(sc, axis=-1))
                     cov = np.isfinite(s).mean(axis=1)
-                out["days"][str(d)] = (np.stack(vals, axis=1).astype("f4"), cov.astype("f4"), src)
+                    ccov = np.isfinite(sc).mean(axis=-1)
+                out["days"][str(d)] = (np.stack(vals, axis=1).astype("f4"), cov.astype("f4"), src,
+                                       np.stack(cvals, axis=1).astype("f4"), ccov.astype("f4"))
         out["status"] = "done"
     except Exception as exc:  # noqa: BLE001
         out["status"], out["error"] = "failed", f"{type(exc).__name__}: {exc}"
@@ -91,8 +115,9 @@ def build_pisces(cfg: Config, workers: int = 0, log=print) -> Path | None:
 
     import zarr
 
-    from .loader import geographic_labels, temporal_labels
+    from .loader import geographic_labels, label_grids, temporal_labels, tile_store
     from .manifest import Manifest
+    from .physics import tile_frames
 
     man = Manifest(cfg.manifest_path)
     rows = [dict(r) for r in man.rows("status='verified' AND product='pisces_nutrients'")]
@@ -100,14 +125,19 @@ def build_pisces(cfg: Config, workers: int = 0, log=print) -> Path | None:
     if not rows:
         log("No verified pisces_nutrients files: run the inventory and download for it first (step 2.6).")
         return None
-    grid = TileGrid(cfg)
+    grid = tile_frames(cfg)
+    v3 = tile_store(cfg) == "v3"
+    k = int(cfg.raw["processing"]["physics"]["coarse_cells"])
     phys = cfg.physical_windows()
     day0, day1 = min(w.start for w in phys), max(w.end for w in phys)
     nd = (day1 - day0).days + 1
     values = np.full((nd, grid.n_tiles, len(VARS)), np.nan, "f4")
     coverage = np.zeros((nd, grid.n_tiles), "f4")
+    cvalues = np.full((nd, grid.n_tiles, len(VARS), k, k), np.nan, "f4")
+    ccoverage = np.zeros((nd, grid.n_tiles, k, k), "f4")
     source = np.full(nd, -1, "i1")
-    jobs = [(str(cfg.path), str(cfg.data_root / r["local_path"])) for r in sorted(rows, key=lambda r: r["time_start"] or "")]
+    jobs = [(str(cfg.path), str(cfg.data_root / r["local_path"])) + ((grid.ids,) if v3 else ())
+            for r in sorted(rows, key=lambda r: r["time_start"] or "")]
     n = max(1, workers or (os.cpu_count() or 2) // 2)
     fails = 0
     with get_context("spawn").Pool(n) as pool:
@@ -116,21 +146,25 @@ def build_pisces(cfg: Config, workers: int = 0, log=print) -> Path | None:
                 fails += 1
                 log(f"  FAILED {res['path']}: {res['error']}")
                 continue
-            for d, (v, c, s) in res["days"].items():
+            for d, (v, c, s, cv, cc) in res["days"].items():
                 i = (date.fromisoformat(d) - day0).days
                 if 0 <= i < nd and (source[i] == -1 or s < source[i]):  # reanalysis wins over forecast
                     values[i], coverage[i], source[i] = v, c, s
+                    cvalues[i], ccoverage[i] = cv, cc
     # normalisation from the training partition only
     t_unix = np.array([datetime(day0.year, day0.month, day0.day, tzinfo=timezone.utc).timestamp() + 86400.0 * k
                        for k in range(nd)])
     tr_days = temporal_labels(cfg, t_unix) == "train"
-    geo = geographic_labels(cfg, grid)
-    tr_tiles = np.array([geo[t] == "train" for t in grid.ids])
-    logv = np.log(np.maximum(values, 0) + np.array([EPS[v] for v in VARS], "f4"))
+    geo = geographic_labels(cfg, label_grids(cfg))
+    tr_tiles = np.array([geo.get(t) == "train" for t in grid.ids])
+    eps = np.array([EPS[v] for v in VARS], "f4")
+    logv = np.log(np.maximum(values, 0) + eps)
     sub = logv[tr_days][:, tr_tiles]
     mean = np.nanmean(sub.reshape(-1, len(VARS)), axis=0)
     std = np.nanstd(sub.reshape(-1, len(VARS)), axis=0)
     norm = ((logv - mean) / std).astype("f4")
+    clog = np.log(np.maximum(cvalues, 0) + eps[None, None, :, None, None])
+    cnorm = ((clog - mean[None, None, :, None, None]) / std[None, None, :, None, None]).astype("f4")
     dest = targets_path(cfg)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".tmp")
@@ -141,11 +175,15 @@ def build_pisces(cfg: Config, workers: int = 0, log=print) -> Path | None:
     root.create_dataset("normalized", data=norm, chunks=(366, grid.n_tiles, len(VARS)))
     root.create_dataset("coverage", data=coverage, chunks=(366, grid.n_tiles))
     root.create_dataset("source", data=source, chunks=(nd,))
+    root.create_dataset("values_coarse", data=cvalues, chunks=(366, grid.n_tiles, len(VARS), k, k))
+    root.create_dataset("normalized_coarse", data=cnorm, chunks=(366, grid.n_tiles, len(VARS), k, k))
+    root.create_dataset("coverage_coarse", data=ccoverage, chunks=(366, grid.n_tiles, k, k))
     root.attrs.update({"day0": day0.isoformat(), "variables": VARS, "units": "mmol m-3", "eps": EPS,
                        "norm": {"transform": "log(x + eps)", "mean": mean.tolist(), "std": std.tolist(),
                                 "fitted_on": "training tiles x training period (config training.partitions)"},
                        "source_codes": {"0": "cmems_mod_glo_bgc_my_0.25deg_P1D-m", "1": "cmems_mod_glo_bgc-nut_anfc_0.25deg_P1D-m"},
-                       "tile_ids": grid.ids, "role": "auxiliary training target only; never an encoder input",
+                       "tile_ids": grid.ids, "coarse_cells": k, "grid": grid.spec(),
+                       "role": "auxiliary training target only; never an encoder input",
                        "code_version": code_version(cfg), "created": datetime.now(timezone.utc).isoformat()})
     if dest.exists():
         shutil.rmtree(dest)

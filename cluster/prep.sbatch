@@ -32,11 +32,12 @@ for step in ${STEPS}; do
   case "${step}" in
     layout)   python -m oefm layout ;;
     grid)     python -m oefm grid ;;
-    crop)     python -m oefm crop --workers "${WORKERS}" --limit "${LIMIT}" ;;
+    crop)     python -m oefm crop --workers "${WORKERS}" --limit "${LIMIT}" ${PRODUCTS:+--products ${PRODUCTS}} ;;
     tiles)    python -m oefm tiles --workers "${WORKERS}" --limit "${LIMIT}" ;;
     examples) python -m oefm examples --n 6 ;;
     evalcover) python -m oefm evalcover ;;
     physics)  python -m oefm physics --workers "${WORKERS}" ;;
+    targets)  python -m oefm targets --workers "${WORKERS}" ;;   # PISCES targets from the downloaded files
     sequences) python -m oefm sequences ;;
     normstats) python -m oefm normstats ;;
     tiles3)   python -m oefm tiles3 --workers "${WORKERS}" --limit "${LIMIT}" ${PER_PRODUCT:+--per-product ${PER_PRODUCT}} ${PRODUCTS:+--products ${PRODUCTS}} ${FORCE:+--force} ;;
