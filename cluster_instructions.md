@@ -525,7 +525,7 @@ and `STEPS=sequences` without OEFM_TILE_STORE regenerates the v2 one.)
 Paste back `grep -A40 "sequences" logs/oefm_prep_<id>.out | head -60` and the normstats lines (`tail -40`).
 I compare anchors per split and year with the v2 numbers before L2.
 
-*L2. A on v3, two seeds (GPU; ~28 h each, in parallel if the GPU cap allows, else one after the other):*
+*L2. A on v3, two seeds (ready 2026-12-03; GPU; ~28 h each, in parallel if the GPU cap allows, else one after the other):*
 ```bash
 sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_A_s1,OVERRIDES="data.tile_store=v3",CHAIN=1 cluster/train.sbatch
 sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_A_s2,OVERRIDES="data.tile_store=v3 run.seed=20261113",CHAIN=1 cluster/train.sbatch
@@ -2482,6 +2482,7 @@ Newest first. Add a line when something notable happens.
 |---|---|---|
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
+| 2026-12-03 | (rerun) | L1 index3 + sequences + normstats (v3) ✅. Training anchors (retro, all) 858,365 on 161 train tiles (v2: 932,992; -8 %, expected from the v3 cloud tile rule and the clean-cell valid fraction); 2018-2025 per year 65,828 / 46,832 / 69,663 / 101,731 / 103,629 / 121,023 / 161,139 / 188,520; PACE train anchors 50,811 (2024 20,691, 2025 30,120). val 36,913 (PACE 5,282), test_temporal 67,650 (15,298), test_geo 53 tiles 271,840 (16,423). Tiles 293: train 161, geo_test 53, buffer 79. normstats rrs 2,996 obs, 183 bands, s(443) 1.32e-4; surface 3,000 obs, 122 bands, s(443) 1.33e-3; PACE ridge 362,461 spectra, 36 heritage bands, hold-out R^2 0.971 -> tiles/v3/train_stats/pilot_florida_gulf/. Ready for L2 |
 | 2026-12-03 | 117943 | L1 sequences + normstats (v3) ❌ normstats `BoundsCheckError` (row past the store's 368 tiles): stale v3_tiles rows from re-tiles that stored fewer tiles. Fixed: record() deletes a granule's rows first, index3 prunes rows whose overpass is not stored, loader verifies tile ID per row. Also its v3 sequence summary overwrote the v2 file (path fixed). Rerun with STEPS="index3 sequences normstats" |
 | 2026-12-03 | – | L1 v3 loader built: v3 stores read into the v2 sample format (training-mask reflectance from clean means, OLCI 1.2 km from 300 m), catalog_v1 region tiles (293 pilot tiles), tile store recorded per run and applied in evaluation, v3 statistics apart from v2's. 87 tests pass. Next: L1 sequences + normstats job, then L2 |
 | 2026-12-03 | – | Decisions (user): stage 2 on A with arms P / N / PN; JEPA parts dropped; linear nutrient head on coarse-cell-pooled E1 (PO4, NO3), weights 0.1 / 0.3 scaled by the starting loss ratio; physics input only incl. modeled MLD; A on v3 with two seeds first; rule fixed before results (siteout + blockout, seed spread, >= 75 % cruises, location-season baselines; N never scored on PISCES; residual-phosphate test). Step L |
