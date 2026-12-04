@@ -486,6 +486,7 @@ def cmd_tiles3(cfg, args) -> None:
 def cmd_index3(cfg, args) -> None:
     from . import tiling3
 
+    tiling3.prune_stale(cfg, log)
     tiling3.export_index(cfg, log)
 
 
@@ -541,10 +542,21 @@ def cmd_sequences(cfg, args) -> None:
     import pandas as pd
 
     from .grid import grids
-    from .loader import SPLITS, TileSequences, geographic_labels
+    from .loader import SPLITS, TileSequences, geographic_labels, tile_store, v3_region_tiles
     from .tiling import tiles_root
 
-    geo = geographic_labels(cfg, grids(cfg))
+    if tile_store(cfg) == "v3":
+        from .loader import ZoneTiles
+        from .tiling3 import v3_root
+
+        by_zone: dict[str, list[str]] = {}
+        for t in v3_region_tiles(cfg):
+            by_zone.setdefault(t.split(":")[0], []).append(t)
+        geo = geographic_labels(cfg, [ZoneTiles(z, ts) for z, ts in sorted(by_zone.items())])
+        dest = v3_root(cfg) / "index" / f"sequence_summary_{cfg.raw.get('phase', 'default')}.csv"
+    else:
+        geo = geographic_labels(cfg, grids(cfg))
+        dest = tiles_root(cfg) / "index" / "sequence_summary.csv"
     log("tiles by geographic label: " + ", ".join(f"{k} {v}" for k, v in sorted(pd.Series(geo).value_counts().items())))
     rows = []
     for split in SPLITS:
@@ -556,7 +568,6 @@ def cmd_sequences(cfg, args) -> None:
                              "pace_anchors": s["pace_anchors"], "first": s["first"], "last": s["last"],
                              **{f"y{y}": n for y, n in s["anchors_by_year"].items()}})
     df = pd.DataFrame(rows).fillna(0)
-    dest = tiles_root(cfg) / "index" / "sequence_summary.csv"
     df.to_csv(dest, index=False)
     log(df[["split", "mode", "anchors", "tiles", "n_anchors", "pace_anchors", "first", "last"]].to_string(index=False))
     log(f"Sequence summary -> {dest}")

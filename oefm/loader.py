@@ -404,6 +404,7 @@ class TileSequences:
             a = {"scale": float(ri["scale"]), "offset": float(ri["offset"]), "n": int(at["cells_per_side"]),
                  "fill": int(at["fill_int16"]), "angle": float(at["angle_scale_deg"]), "strict": np.uint32(strict),
                  "flag_meanings": list(at["flag_meanings"]), "flag_masks": list(at["flag_masks"]),
+                 "tile_ids": list(at["tile_ids"]),
                  "wavelength": np.asarray(z["wavelength"][:], dtype="f4")}
             self._attrs[rel] = a
             if len(self._attrs) > 1024:
@@ -417,6 +418,9 @@ class TileSequences:
         z = self.stores.get(rel)
         a = self._store_attrs(rel, z)
         j, n, fill = int(r["row"]), a["n"], a["fill"]
+        if j >= len(a["tile_ids"]) or a["tile_ids"][j] != r["tile_id"]:
+            raise RuntimeError(f"v3 index row {j} of {rel} is not tile {r['tile_id']} (store holds "
+                               f"{len(a['tile_ids'])} tiles): stale index; run `python -m oefm index3` (prunes it)")
 
         def dec(x):
             return np.where(x == fill, np.nan, x.astype("f4") * np.float32(a["scale"]) + np.float32(a["offset"]))

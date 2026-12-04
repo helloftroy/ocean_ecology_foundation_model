@@ -141,6 +141,26 @@ class TestLoaderV3(unittest.TestCase):
             clon, clat = C.tile_lonlat(C.zone_map()[zk], ix, iy, n=1)
             self.assertEqual(C.zone_of(clat.ravel(), clon.ravel())[0], zk)
 
+    def test_stale_rows_pruned_and_guarded(self):
+        db = tiling3.v3_db(self.cfg)
+        with db:
+            db.execute("DELETE FROM v3_tiles")
+            db.execute("DELETE FROM v3_overpasses")
+            for tid, stored in (("A:X+000Y+000", 1), ("A:X+001Y+000", 0), ("A:X+002Y+000", 1)):
+                db.execute("INSERT INTO v3_tiles (tile_id, granule_key, row) VALUES (?, 'g', 0)", (tid,))
+                if tid != "A:X+002Y+000":
+                    db.execute("INSERT INTO v3_overpasses (tile_id, granule_key, stored) VALUES (?, 'g', ?)", (tid, stored))
+        self.assertEqual(tiling3.prune_stale(self.cfg, log=lambda *a: None), 2)
+        self.assertEqual([r[0] for r in db.execute("SELECT tile_id FROM v3_tiles")], ["A:X+000Y+000"])
+        db.close()
+        # the loader refuses an index row that points at another tile
+        bad = self.idx[self.idx["product"] == "modisa_oc"].copy()
+        bad["row"] = (bad["row"] + 1) % bad.groupby("output_path")["row"].transform("max").add(2)
+        s = self.seq(sensors=["modisa_oc"], index=bad.reset_index(drop=True))
+        with self.assertRaises(RuntimeError):
+            for i in range(len(s.obs)):
+                s._read_obs(i, float(s.obs["t"].iloc[i]))
+
     def test_store_switch(self):
         from oefm.loader import set_tile_store, tile_store
         from oefm.normstats import stats_dir

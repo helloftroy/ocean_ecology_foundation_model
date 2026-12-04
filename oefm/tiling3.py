@@ -740,6 +740,9 @@ def record(cfg: Config, db, res: dict, code: dict) -> str:
     status = "failed" if res["error"] else "done"
     rel = lambda p: str(Path(p).relative_to(v3_root(cfg))) if p else None  # noqa: E731
     with db:
+        # a re-tile (new rules) may store fewer tiles: rows of the earlier tiling must not survive
+        db.execute("DELETE FROM v3_tiles WHERE granule_key = ?", (row["granule_key"],))
+        db.execute("DELETE FROM v3_overpasses WHERE granule_key = ?", (row["granule_key"],))
         for z in res["zones"]:
             db.executemany("INSERT OR REPLACE INTO v3_tiles VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                            [(t["tile_id"], t["zone"], t["product"], t["family"], t["granule_key"], rel(z["dest"]),
@@ -757,6 +760,22 @@ def record(cfg: Config, db, res: dict, code: dict) -> str:
                     sum(len(z["tiles"]) for z in res["zones"]), sum(len(z["overpasses"]) for z in res["zones"]),
                     sum(z["clipped"] for z in res["zones"]), json.dumps(code), datetime.now(timezone.utc).isoformat()))
     return status
+
+
+def prune_stale(cfg: Config, log=print) -> int:
+    """Delete v3_tiles rows of tiles the latest tiling of their granule did not store (left by re-tiles
+    before 2026-12-03, when `record` replaced rows but kept those of tiles no longer stored: their `row`
+    points past the end of the store or at another tile). The overpass table is rewritten in full by
+    every tiling, so its stored flag is the current truth."""
+    db = v3_db(cfg)
+    with db:
+        n = db.execute("DELETE FROM v3_tiles WHERE EXISTS (SELECT 1 FROM v3_overpasses o WHERE "
+                       "o.granule_key = v3_tiles.granule_key AND o.tile_id = v3_tiles.tile_id AND o.stored = 0)").rowcount
+        m = db.execute("DELETE FROM v3_tiles WHERE NOT EXISTS (SELECT 1 FROM v3_overpasses o WHERE "
+                       "o.granule_key = v3_tiles.granule_key AND o.tile_id = v3_tiles.tile_id)").rowcount
+    log(f"index v3: removed {n:,} stale tile rows (tile not stored by the latest tiling) and {m:,} without an overpass")
+    db.close()
+    return n + m
 
 
 def done_keys(db) -> set[str]:

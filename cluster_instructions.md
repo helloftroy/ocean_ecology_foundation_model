@@ -509,11 +509,19 @@ training-mask reflectance from the v3 clean means, builds OLCI's 1.2 km cells fr
 catalog_v1 tiles touching the config regions (293 for the pilot, each location once; v2 had 272 on its own
 grid, so the geographic test blocks differ from v2's). Normalisation statistics for v3 go to
 `<v3_root>/train_stats/<phase>/` (v2's stay where they are). Physics, PISCES targets and bathymetry are
-off for v3 until L3. Check the sequences and build the v3 statistics (CPU, ~1-3 h):
+off for v3 until L3. Prune the stale index rows, re-export the index, check the sequences and build the
+v3 statistics (CPU, a few hours; the prune runs on the 38 GB processing.sqlite):
 ```bash
 git pull
-sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --export=ALL,OEFM_TILE_STORE=v3,STEPS="sequences normstats" cluster/prep.sbatch
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --export=ALL,OEFM_TILE_STORE=v3,STEPS="index3 sequences normstats" cluster/prep.sbatch
 ```
+(Job 117943, the first try, failed in normstats: `BoundsCheckError ... length 368`. Cause: a re-tile with new
+rules that stores fewer tiles left the earlier tiling's v3_tiles rows of the dropped tiles in the index, with
+row numbers past the end of the store, or pointing at another tile. Fixed 2026-12-03: `record` now deletes a
+granule's rows before writing, `index3` prunes rows whose overpass says not stored, and the loader checks that
+every row's tile ID matches the store. That job also wrote its v3 sequence summary over the v2 file
+`tiles/v2/index/sequence_summary.csv`; v3 summaries now go to `tiles/v3/index/sequence_summary_<phase>.csv`,
+and `STEPS=sequences` without OEFM_TILE_STORE regenerates the v2 one.)
 Paste back `grep -A40 "sequences" logs/oefm_prep_<id>.out | head -60` and the normstats lines (`tail -40`).
 I compare anchors per split and year with the v2 numbers before L2.
 
@@ -2474,6 +2482,7 @@ Newest first. Add a line when something notable happens.
 |---|---|---|
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
+| 2026-12-03 | 117943 | L1 sequences + normstats (v3) ❌ normstats `BoundsCheckError` (row past the store's 368 tiles): stale v3_tiles rows from re-tiles that stored fewer tiles. Fixed: record() deletes a granule's rows first, index3 prunes rows whose overpass is not stored, loader verifies tile ID per row. Also its v3 sequence summary overwrote the v2 file (path fixed). Rerun with STEPS="index3 sequences normstats" |
 | 2026-12-03 | – | L1 v3 loader built: v3 stores read into the v2 sample format (training-mask reflectance from clean means, OLCI 1.2 km from 300 m), catalog_v1 region tiles (293 pilot tiles), tile store recorded per run and applied in evaluation, v3 statistics apart from v2's. 87 tests pass. Next: L1 sequences + normstats job, then L2 |
 | 2026-12-03 | – | Decisions (user): stage 2 on A with arms P / N / PN; JEPA parts dropped; linear nutrient head on coarse-cell-pooled E1 (PO4, NO3), weights 0.1 / 0.3 scaled by the starting loss ratio; physics input only incl. modeled MLD; A on v3 with two seeds first; rule fixed before results (siteout + blockout, seed spread, >= 75 % cruises, location-season baselines; N never scored on PISCES; residual-phosphate test). Step L |
 | 2026-12-03 | eval_transfer7 | MODIS-only transfer: shift cost (all-sensor probe on MODIS-only embeddings) eDNA A +0.022 / D5 +0.016 (rotate), +0.030 / +0.019 (siteout); raw +0.14 / +0.19. A - D5 eDNA siteout all_modis +0.084 [+0.072, +0.098]: A's lead survives. SFER siteout: A shift cost +0.091 [+0.027, +0.170], D5 +0.021; refitting on MODIS-only removes it. A+D5: rotation best, new stations below A (eDNA 0.234 vs 0.255). Decision log "MODIS-only transfer" |
