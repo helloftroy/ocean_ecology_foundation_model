@@ -585,7 +585,10 @@ sbatch --account=191001-366746 --export=ALL,ARMS=A,LENGTHS=16,BATCHES=32,BENCH_S
 ```
 Paste the BENCHMARK line and the "nutrient weight calibrated" line.
 
-*L4. Stage 2 runs (after L3a and L3d; ~28 h each; order P, N1, N3, then PN with the better N weight):*
+*L4. Stage 2 runs (~28 h each). Order (your call 2026-12-04): N1, N3 first (they add only a linear head:
+no need to wait for the benchmark, which checks P's fusion memory), then P after the benchmark, then PN
+with the better N weight. v3_A_s2 is postponed (weekend); no run depends on it, but the stage-2 decision
+needs the seed spread of v3_A_s1 and v3_A_s2, so final calls wait for it:*
 ```bash
 sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_P,OVERRIDES="data.tile_store=v3 stage2.physics=true",CHAIN=1 cluster/train.sbatch
 sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_N1,OVERRIDES="data.tile_store=v3 stage2.nutrients=true stage2.nut_weight=0.1",CHAIN=1 cluster/train.sbatch
@@ -1935,6 +1938,7 @@ Newest first. Add a line when something notable happens.
 |---|---|---|
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
+| 2026-12-04 | – | Queue: v3_A_s1 training, P+N benchmark waiting behind it (one GPU allocation at a time). v3_A_s2 postponed until after the nutrient runs (user). Bio-GO-SHIP stream still running |
 | 2026-12-04 | 117855 (eval_concat7) | A + D5 concatenated: eDNA A - (A+D5) siteout +0.0210 [+0.0172, +0.0237] (A+D5 >= A 24.3 %), blockout +0.0142; SFER siteout A+D5 - A: Chl +0.013, Si +0.024 [-0.001, +0.052], PO4 +0.045 and NO3 +0.021 (both R^2 < 0). Fails your rule: not offered. Granite on held-out stations: A - Granite siteout +0.1229 [+0.0880, +0.1625] (Granite >= A 1.8 %), blockout +0.1166. RESULTS.md created (results moved out of this file verbatim); sensor-identity wording corrected (D5 MODIS-OLCI 2AFC 0.897, not >= 0.97) |
 | 2026-12-03 | (prep crop physics) | L3a ✅ v3 physics cube (tiles/v3/physics/pilot_florida_gulf/): 13 variables, days with data sst / sst_error 99.1 %, wind u / v / speed 97.8 %, precip 99.1 %, adt / sla / geo_u / geo_v 99.2 %, current_u / v 99.1 %, mld 99.8 % (glorys_mld:mlotst, 111 files cropped). v3 PISCES targets built (targets: 2 outputs, v2 + v3). Next: L3d benchmark |
 | 2026-12-03 | 118132 | MLD inventory ✅ 111 monthly subsets, 0 days uncovered: GLORYS MY runs to 2026-10-27, anfc (cmems_mod_glo_phy_anfc_0.083deg_P1D-m) from 2022-06-01; no interim dataset needed. Catalogue no longer knows cmems_obs-mob_glo_phy-cur_my_0.25deg_P1D-m (GlobCurrent MY): pilot unaffected (116 files already verified), fix the ID before a new region. Built scripts/physics_features.py (P control: physics at the sample, downstream) |
