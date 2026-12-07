@@ -598,12 +598,12 @@ sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_N3,OVERRIDES="data.til
 ```
 
 *L5. Evaluation of the v3 runs (written 2026-12-07).*
-L5a (CPU, now): PISCES and physics at the evaluation samples, as extra probe features (also the coastal check (a)):
+L5a (CPU, now; the GPU env, since the scripts import evaluate -> torch; 118946 failed in the CPU env): PISCES and physics at the evaluation samples, as extra probe features (also the coastal check (a)):
 ```bash
 git pull
 sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --cpus-per-task=8 --mem=64G --time=48:00:00 \
   --job-name=oefm_feat --output=logs/%x_%j.out --error=logs/%x_%j.err \
-  --wrap "source cluster/env.sh && export OEFM_TILE_STORE=v3 && python scripts/pisces_features.py data/eval_external/pisces_v3.npz && python scripts/physics_features.py data/eval_external/physics_v3.npz"
+  --wrap "export OEFM_ENV=/scratch/ptolemy/users/$USER/envs/oefm_gpu && source cluster/env.sh && export OEFM_TILE_STORE=v3 && python scripts/pisces_features.py data/eval_external/pisces_v3.npz && python scripts/physics_features.py data/eval_external/physics_v3.npz"
 ```
 L5b (one 1g.10gb GPU slice, after L5a; runs beside the training queue): first read of A seed 1 vs N1.
 Direction only: the decision needs v3_A_s2 (seed spread), N3, then one full evaluation of all runs.
