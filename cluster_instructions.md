@@ -761,6 +761,16 @@ sbatch --account=191001-366746 --export=ALL,OEFM_CONFIG=config/biogoship.yaml,OE
 sbatch --account=191001-366746 --export=ALL,OEFM_CONFIG=config/biogoship.yaml,OEFM_DATA_ROOT=$PWD/data_biogoship,CHAIN=5,PRODUCTS="pace_oci_sfrefl pace_oci_bgc" cluster/stream.sbatch
 ```
 
+*K4b. Re-export the Bio-GO-SHIP index (2026-12-07; stream 118784 OOM-killed in the export).* Downloads
+and tiles are complete for the seven products; only the overpass parquet (and the status print) is missing.
+Cancel any follow-on stream job of the chain first (it would just re-export), then run offline:
+```bash
+squeue -u $USER                       # scancel <id> any queued oefm_stream follow-on
+git pull
+sbatch --account=191001-366746 --export=ALL,OEFM_CONFIG=config/biogoship.yaml,OEFM_DATA_ROOT=$PWD/data_biogoship,STEPS="index3 status" cluster/prep.sbatch
+```
+Paste back `grep -E "index v3|removed|done|failed|verified|tiled" logs/oefm_prep_<id>.out | tail -40`.
+
 ---
 
 ## Rules for every step
@@ -1936,6 +1946,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-07 | 118784 | Bio-GO-SHIP stream (seven products): last batch tiled (176 granules), "nothing left to download", tile_observations index written (100,534,187 rows), then OOM-killed (256 GB) exporting the overpass table: the export held both tables as pandas Python strings. Fixed: Arrow export, dictionary-encoded text, sorted slices (`tiling3._table_arrow`, `_write_sorted`); same file schema. Also fixed `sena`: NaN azimuths were cast to 0 and 0-360 deg overflowed int16 above 327.67 deg (now (-180, 180], NaN -> FILL; `sena` is not read by any model or evaluation). Re-export with prep STEPS="index3 status" (K4b) |
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
 | 2026-12-01 | login | a_vs_d3 --split on eval_pressure6: held-out sites A - D5 causal +0.100 [+0.093, +0.109] (D5 >= A 1.4 %), blockout +0.092 [+0.083, +0.104] (1.4 %); A leads every eDNA family incl. nmf_k5. By the 2.11 rule on new sites: A wins clearly |
 | 2026-12-04 | – | Queue: v3_A_s1 training, P+N benchmark waiting behind it (one GPU allocation at a time). v3_A_s2 postponed until after the nutrient runs (user). Bio-GO-SHIP stream still running |

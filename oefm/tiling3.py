@@ -43,7 +43,8 @@ Per cell, per stored tile (one zipped Zarr per granule and zone, `<granule>__<zo
                 `flag_share_bits`, in order; `flag_share_of(group, name)` reads one)
   dt            (tile, n, n) int16    seconds from tile_time (area-weighted scan time)
   senz, sena    (tile, n, n) int16    sensor zenith / azimuth, 0.01 deg (reconstructed from geolocation:
-                sub-satellite point = nadir column; azimuth = bearing from the cell to it)
+                sub-satellite point = nadir column; azimuth = bearing from the cell to it, (-180, 180];
+                NaN -> FILL. Stores tiled before 2026-12-07 kept 0-360, wrapped above 327.67 deg, NaN as 0)
   tile_time     (tile,) float64       UTC seconds
 Solar zenith / azimuth are not stored: the loader computes them from tile_time + dt and the cell
 centres (`cell_solar_angles`, the same NOAA equations). Storage: zstd (level `processing.v3_store.zstd_level`), per array the better
@@ -75,6 +76,13 @@ SFREFL_SCALE, SFREFL_OFFSET = 4e-5, 1.2
 SFREFL_EMPTY_FLAGS = ("LAND",)   # 2026-11-24: cloud pixels kept (Sargassum)
 MIN_VALID = 0.01
 ANGLE_SCALE = 0.01
+
+
+def _angle_i2(a):
+    """Angles (deg) -> int16 in ANGLE_SCALE units; NaN (no geolocation weight) -> FILL, not the 0 a NaN cast gives."""
+    a = np.asarray(a, "f8")
+    ok = np.isfinite(a)
+    return np.where(ok, np.round(np.where(ok, a, 0.0) / ANGLE_SCALE), FILL).astype("i2")
 CHUNK_RAW_BYTES = 1 << 20
 DEFAULT_EXTRAS = ("nflh", "chlor_a", "Kd_490")
 DEFAULT_SHARE_BITS = ("HISATZEN", "STRAYLIGHT", "HIGLINT", "MODGLINT", "HIPOL", "COASTZ", "ATMWARN", "MAXAERITER",
@@ -448,7 +456,8 @@ def _tile_zone(cfg, sw, row, prod, pol, info, zone, lat_all, lon_all, n, nadir, 
     nla = np.broadcast_to(lat_all[rs, nadir][:, None], x.shape).ravel()[pix]
     nlo = np.broadcast_to(lon_all[rs, nadir][:, None], x.shape).ravel()[pix]
     az = np.radians(bearing_deg(la, lo, nla, nlo))
-    sena = np.degrees(np.arctan2(bc(w * np.sin(az)), bc(w * np.cos(az)))) % 360.0
+    # (-180, 180]: 0-360 deg in 0.01 deg units overflows int16 above 327.67 deg (stores before 2026-12-07 wrapped)
+    sena = np.degrees(np.arctan2(bc(w * np.sin(az)), bc(w * np.cos(az))))
 
     arrays: dict[str, np.ndarray] = {}
     meta: dict[str, Any] = {}
@@ -603,8 +612,8 @@ def _tile_zone(cfg, sw, row, prod, pol, info, zone, lat_all, lon_all, n, nadir, 
     tile_time = np.array([s[2] for s in stored], "f8")
     dtc = t0 + t_cell - tile_time[np.where(keep, rowsel, 0)]
     A["dt"] = dense(np.clip(np.round(np.nan_to_num(dtc)), -32767, 32767).astype("i2"), "i2", FILL)
-    A["senz"] = dense(np.round(senz / ANGLE_SCALE).astype("i2"), "i2", FILL)
-    A["sena"] = dense(np.round(sena / ANGLE_SCALE).astype("i2"), "i2", FILL)
+    A["senz"] = dense(_angle_i2(senz), "i2", FILL)
+    A["sena"] = dense(_angle_i2(sena), "i2", FILL)
     A["tile_time"] = tile_time
     if "refl" in arrays:
         A["wavelength"] = np.asarray(info["refl"]["wavelength"], "f4")
@@ -823,20 +832,71 @@ def run(cfg: Config, rows: list[dict] | None = None, products: list[str] | None 
     return stats
 
 
+# repetitive text columns held dictionary-encoded while exporting (one value per granule or zone)
+_EXPORT_DICT = ("zone", "family", "granule_key", "output_path", "drop_reason")
+
+
+def _table_arrow(db, table: str, chunk: int = 2_000_000):
+    """A whole sqlite table as an Arrow table, read in chunks; repetitive text columns dictionary-encoded.
+    About 10x less memory than one pandas frame of Python strings (the global index has ~1e8 rows)."""
+    import pyarrow as pa
+
+    cur = db.execute(f"SELECT * FROM {table}")
+    names = [d[0] for d in cur.description]
+    types = {r[1]: r[2].upper() for r in db.execute(f"PRAGMA table_info({table})")}
+    pat = {"TEXT": pa.string(), "INTEGER": pa.int64(), "REAL": pa.float64()}
+    parts = []
+    while True:
+        rows = cur.fetchmany(chunk)
+        if not rows:
+            break
+        cols = list(zip(*rows))
+        del rows
+        arrs = []
+        for n, c in zip(names, cols):
+            a = pa.array(c, type=pat.get(types.get(n, ""), None))
+            arrs.append(a.dictionary_encode() if n in _EXPORT_DICT else a)
+        parts.append(pa.Table.from_arrays(arrs, names=names))
+        del cols, arrs
+    if not parts:
+        return pa.table({n: pa.array([], type=pat.get(types.get(n, ""), pa.string())) for n in names})
+    return pa.concat_tables(parts).unify_dictionaries()
+
+
+def _write_sorted(t, dest: Path, keys=("tile_id", "time_utc", "product"), rows_per_group: int = 1_000_000) -> None:
+    """Sort by keys and write; dictionary columns go back to plain strings slice by slice (the file schema is
+    the one pandas wrote before), row groups of 1e6 rows so tile_id filters skip most of the file."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+
+    idx = pc.sort_indices(t, sort_keys=[(k, "ascending") for k in keys])
+    schema = pa.schema([pa.field(f.name, f.type.value_type if pa.types.is_dictionary(f.type) else f.type)
+                        for f in t.schema])
+    tmp = dest.with_suffix(".parquet.tmp")
+    with pq.ParquetWriter(tmp, schema) as w:
+        for i in range(0, max(len(idx), 1), rows_per_group):
+            part = t.take(idx[i:i + rows_per_group]) if len(idx) else t
+            w.write_table(part.cast(schema), row_group_size=rows_per_group)
+    os.replace(tmp, dest)
+
+
 def export_index(cfg: Config, log=print) -> dict[str, Path]:
-    """v3 tables of this data root -> <v3_root>/index/{tile_observations,overpasses}_<phase>.parquet."""
+    """v3 tables of this data root -> <v3_root>/index/{tile_observations,overpasses}_<phase>.parquet,
+    sorted by tile_id, time_utc, product."""
     import pandas as pd
 
     db = v3_db(cfg)
     phase = str(cfg.raw.get("phase", "default"))
     out = {}
     for table, name in (("v3_tiles", "tile_observations"), ("v3_overpasses", "overpasses")):
-        df = pd.read_sql_query(f"SELECT * FROM {table}", db)
+        t = _table_arrow(db, table)
         dest = v3_root(cfg) / "index" / f"{name}_{phase}.parquet"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        df.sort_values(["tile_id", "time_utc", "product"]).to_parquet(dest, index=False)
+        _write_sorted(t, dest)
         out[name] = dest
-        log(f"index v3: {len(df):,} rows -> {dest}")
+        log(f"index v3: {t.num_rows:,} rows -> {dest}")
+        del t
     g = pd.read_sql_query("SELECT product, status, COUNT(*) n, SUM(stored_tiles) tiles, SUM(overpasses) overpasses, "
                           "SUM(clipped) clipped FROM v3_granules GROUP BY product, status", db)
     log(g.to_string(index=False))

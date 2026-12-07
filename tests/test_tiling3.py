@@ -395,5 +395,39 @@ class TestTiling3(unittest.TestCase):
         self.assertIn("'tiled'", m.where)
 
 
+class TestExportIndex(unittest.TestCase):
+    def test_arrow_export_matches_pandas_and_is_sorted(self):
+        import sqlite3
+
+        import pandas as pd
+
+        from oefm import tiling3 as T
+
+        d = Path(tempfile.mkdtemp())
+        db = sqlite3.connect(d / "p.sqlite")
+        db.executescript(T.SCHEMA_V3)
+        rng = np.random.default_rng(0)
+        rows = [(f"Z+15_05:X+{rng.integers(0, 30):03d}Y+005", "Z+15_05", ("modisa_oc", "olci_a")[i % 2], "modis",
+                 f"g{i // 7}", f"/p/g{i // 7}.zarr", i % 7, f"2021-01-{1 + rng.integers(0, 28):02d}T00:00:00",
+                 rng.random(), rng.random(), rng.random(), None if i % 5 == 0 else rng.random()) for i in range(3000)]
+        db.executemany("INSERT OR IGNORE INTO v3_tiles VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        db.commit()
+        T._write_sorted(T._table_arrow(db, "v3_tiles", chunk=777), d / "a.parquet", rows_per_group=500)
+        got = pd.read_parquet(d / "a.parquet")
+        ref = pd.read_sql_query("SELECT * FROM v3_tiles", db)
+        key = ["granule_key", "tile_id"]
+        pd.testing.assert_frame_equal(got.sort_values(key).reset_index(drop=True),
+                                      ref.sort_values(key).reset_index(drop=True))
+        self.assertTrue(got[["tile_id", "time_utc", "product"]].apply(tuple, axis=1).is_monotonic_increasing)
+        T._write_sorted(T._table_arrow(db, "v3_overpasses"), d / "b.parquet")  # empty table
+        self.assertEqual(len(pd.read_parquet(d / "b.parquet")), 0)
+
+    def test_angle_cast(self):
+        from oefm import tiling3 as T
+
+        np.testing.assert_array_equal(T._angle_i2(np.array([np.nan, -179.99, 180.0, 1.0])),
+                                      np.array([T.FILL, -17999, 18000, 100], "i2"))
+
+
 if __name__ == "__main__":
     unittest.main()

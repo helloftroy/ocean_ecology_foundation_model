@@ -19,7 +19,7 @@
 # STEPS (default "layout grid crop tiles examples evalcover physics sequences normstats"), WORKERS (default 28), LIMIT (default 0 = all).
 # No internet: runs on gpu-a100-mig7 (CPU only, no GPU requested); 'service' is for downloads only (2026-11-24).
 # Tiling v3 (catalog_v1, raw kept): STEPS=tiles3 (PER_PRODUCT=N for a trial on N granules per product,
-# PRODUCTS="..." to restrict, FORCE=1 to re-tile granules already done); STEPS=index3 re-exports the v3 indexes.
+# PRODUCTS="..." to restrict, FORCE=1 to re-tile granules already done); STEPS=index3 re-exports the v3 indexes; STEPS=status prints the manifest status.
 
 set -euo pipefail
 source "${SLURM_SUBMIT_DIR:-$(pwd)}/cluster/env.sh"
@@ -42,6 +42,7 @@ for step in ${STEPS}; do
     normstats) python -m oefm normstats ;;
     tiles3)   python -m oefm tiles3 --workers "${WORKERS}" --limit "${LIMIT}" ${PER_PRODUCT:+--per-product ${PER_PRODUCT}} ${PRODUCTS:+--products ${PRODUCTS}} ${FORCE:+--force} ;;
     index3)   python -m oefm index3 ;;
+    status)   python -m oefm status ;;
     *) echo "unknown step ${step}" >&2; exit 1 ;;
   esac
 done
