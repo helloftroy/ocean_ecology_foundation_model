@@ -844,7 +844,8 @@ def _table_arrow(db, table: str, chunk: int = 2_000_000):
     cur = db.execute(f"SELECT * FROM {table}")
     names = [d[0] for d in cur.description]
     types = {r[1]: r[2].upper() for r in db.execute(f"PRAGMA table_info({table})")}
-    pat = {"TEXT": pa.string(), "INTEGER": pa.int64(), "REAL": pa.float64()}
+    # large_string: 64-bit offsets; a 1e8-row text column passes 2 GB once the sort concatenates chunks
+    pat = {"TEXT": pa.large_string(), "INTEGER": pa.int64(), "REAL": pa.float64()}
     parts = []
     while True:
         rows = cur.fetchmany(chunk)
@@ -860,7 +861,9 @@ def _table_arrow(db, table: str, chunk: int = 2_000_000):
         del cols, arrs
     if not parts:
         return pa.table({n: pa.array([], type=pat.get(types.get(n, ""), pa.string())) for n in names})
-    return pa.concat_tables(parts).unify_dictionaries()
+    t = pa.concat_tables(parts).unify_dictionaries()
+    del parts
+    return t.combine_chunks()   # one chunk per column: each sorted slice's take does not re-concatenate
 
 
 def _write_sorted(t, dest: Path, keys=("tile_id", "time_utc", "product"), rows_per_group: int = 1_000_000) -> None:
@@ -871,8 +874,11 @@ def _write_sorted(t, dest: Path, keys=("tile_id", "time_utc", "product"), rows_p
     import pyarrow.parquet as pq
 
     idx = pc.sort_indices(t, sort_keys=[(k, "ascending") for k in keys])
-    schema = pa.schema([pa.field(f.name, f.type.value_type if pa.types.is_dictionary(f.type) else f.type)
-                        for f in t.schema])
+    def plain(ty):
+        ty = ty.value_type if pa.types.is_dictionary(ty) else ty
+        return pa.string() if pa.types.is_large_string(ty) else ty
+
+    schema = pa.schema([pa.field(f.name, plain(f.type)) for f in t.schema])
     tmp = dest.with_suffix(".parquet.tmp")
     with pq.ParquetWriter(tmp, schema) as w:
         for i in range(0, max(len(idx), 1), rows_per_group):
