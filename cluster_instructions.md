@@ -597,6 +597,23 @@ sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_N3,OVERRIDES="data.til
 # sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_PN,OVERRIDES="data.tile_store=v3 stage2.physics=true stage2.nutrients=true stage2.nut_weight=W",CHAIN=1 cluster/train.sbatch
 ```
 
+*L5. Evaluation of the v3 runs (written 2026-12-07).*
+L5a (CPU, now): PISCES and physics at the evaluation samples, as extra probe features (also the coastal check (a)):
+```bash
+git pull
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --cpus-per-task=8 --mem=64G --time=48:00:00 \
+  --job-name=oefm_feat --output=logs/%x_%j.out --error=logs/%x_%j.err \
+  --wrap "source cluster/env.sh && export OEFM_TILE_STORE=v3 && python scripts/pisces_features.py data/eval_external/pisces_v3.npz && python scripts/physics_features.py data/eval_external/physics_v3.npz"
+```
+L5b (one 1g.10gb GPU slice, after L5a; runs beside the training queue): first read of A seed 1 vs N1.
+Direction only: the decision needs v3_A_s2 (seed spread), N3, then one full evaluation of all runs.
+```bash
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 --dependency=afterok:<L5a id> \
+  --export=ALL,RUNS="v3_A_s1 v3_N1",TAG=stage2_n1,EXTRA="--windows causal retro retro1 retro3 seasonal --steps embed probes robust --robust rotate bootstrap spatial --extra-features data/eval_external/pisces_v3.npz data/eval_external/physics_v3.npz --concat v3_A_s1/e1+pisces/po4 v3_N1/e1+pisces/po4 v3_A_s1/e1+physics/all" cluster/evaluate.sbatch
+```
+Paste back: `tail -60 logs/oefm_feat_<id>.out`, `tail -150 logs/oefm_eval_<id>.out`, and bring back
+`data/runs/eval_stage2_n1/*.csv`.
+
 *L2. A on v3, two seeds (ready 2026-12-03; GPU; ~28 h each, in parallel if the GPU cap allows, else one after the other):*
 ```bash
 sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_A_s1,OVERRIDES="data.tile_store=v3",CHAIN=1 cluster/train.sbatch
@@ -1947,7 +1964,7 @@ Newest first. Add a line when something notable happens.
 | Date | Job | What happened |
 |---|---|---|
 | 2026-12-07 | 118786 | train v3_N3 running (started 02:44 CST Dec 7): nutrient weight calibrated over 800 micro-batches, reconstruction 3.3469, nutrient 2.3087 -> scale 1.4497, weight 0.3 x scale = 0.4349. At step 4,360 (6.5 h): recon 0.48-1.08, nut 0.44-0.46, 23.9 seq/s, loader wait 11 %, 26.5 GB -> ~45 h for 30,000 steps (CHAIN=1 covers an overrun). Next in the queue: v3_P |
-| 2026-12-07 | 118785 | train v3_N1 ✅ Training complete (follow-on 118826 cancelled itself), 06:34 CST Dec 5 to 02:44 CST Dec 7 = 44.2 h (v3_A_s1 34.9 h: the nutrient targets slow the loader). Nutrient weight calibrated over 800 micro-batches: reconstruction 3.3173, nutrient 2.2574 -> scale 1.4695, weight 0.1 x scale = 0.1470. Final losses: to paste (tail -3) |
+| 2026-12-07 | 118785 | train v3_N1 ✅ Training complete (follow-on 118826 cancelled itself), 06:34 CST Dec 5 to 02:44 CST Dec 7 = 44.2 h (v3_A_s1 34.9 h: the nutrient targets slow the loader). Nutrient weight calibrated over 800 micro-batches: reconstruction 3.3173, nutrient 2.2574 -> scale 1.4695, weight 0.1 x scale = 0.1470. Last 8 records: recon 0.39-0.64 (OLCI 0.78-1.46, PACE 0.13-1.30, MODIS 0.16-0.24, VIIRS 0.21-0.51; = A), nut 0.099-0.253, 24.2 seq/s, loader wait 7.3 %, 26.7 GB. Effective rank E1 197.1 (A 122.9). RESULTS.md Stage 2 |
 | 2026-12-05 | 118167 | benchmark P+N on v3 (arm A, physics + nutrients) ✅: 46.70 M params (A 40.2 M), 4 GPUs x 32, length 16, 290 steps timed, 26.3 seq/s, loader wait 33 %, peak 27.3 GB per GPU -> projected 40.6 h for 30,000 steps. P fits in memory at batch 32, no settings change. Calibration in the benchmark: reconstruction 3.3008, nutrient 1.5100 -> scale 2.1859, weight 0.1 -> 0.2186 |
 | 2026-12-05 | 117953 | train v3_A_s1 (arm A on the v3 tile store, seed 1) ✅ 30,000 steps in 34.9 h, started 19:13 CST Dec 3, ended 06:09 CST Dec 5; follow-on 117955 cancelled itself. 40.2 M params, 4 GPUs x 32, 858,365 anchors. 30.6 seq/s, 26.7 GB peak, loader wait 22.8 % (v2 runs ~0.1 %: the v3 reader is slower, worth a look before the global run). Last 8 records: recon 0.39-0.69 (OLCI 0.80-1.52, PACE 0.13-1.45, MODIS 0.16-0.26, VIIRS 0.22-0.54). Effective rank of E1 122.9 at step 30,000. The logged lr reads 0.0 at the start and end only because the log rounds to 4 decimals (warm-up and min_lr 1e-6). Evaluation waits for the N runs (one L5 job for all v3 runs) |
 | 2026-12-07 | 118784 | Bio-GO-SHIP stream (seven products): last batch tiled (176 granules), "nothing left to download", tile_observations index written (100,534,187 rows), then OOM-killed (256 GB) exporting the overpass table: the export held both tables as pandas Python strings. Fixed: Arrow export, dictionary-encoded text, sorted slices (`tiling3._table_arrow`, `_write_sorted`); same file schema. Also fixed `sena`: NaN azimuths were cast to 0 and 0-360 deg overflowed int16 above 327.67 deg (now (-180, 180], NaN -> FILL; `sena` is not read by any model or evaluation). Re-export with prep STEPS="index3 status" (K4b) |

@@ -784,5 +784,29 @@ siteout and ~0 at blockout. By your rule (nutrients up without eDNA down) A + D5
 
 ## Stage 2 (P / N / PN on A, v3 tiles)
 
-Not run yet. Baselines v3_A_s1 / v3_A_s2 training (2026-12-03); decision rule fixed before results in
-`cluster_instructions.md`, decision log "Stage 2 on A".
+Decision rule fixed before results in `cluster_instructions.md`, decision log "Stage 2 on A". No
+evaluation yet; training records only (last 8 log records, steps 29,860-30,000, 20 steps apart).
+
+### Training records (v3 tile store, arm A, 30,000 steps, 4 GPUs x 32)
+
+| Run | Job | Hours | seq/s | Loader wait | Peak GB | Params | Nutrient weight (nominal x scale) | recon (last 8) | OLCI | PACE | MODIS | VIIRS | nut (last 8) | Effective rank E1 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| v3_A_s1 | 117953 | 34.9 | 30.6 | 22.8 % | 26.7 | 40.2 M | - | 0.39-0.69 | 0.80-1.52 | 0.13-1.45 | 0.16-0.26 | 0.22-0.54 | - | 122.9 |
+| v3_N1 | 118785 | 44.1 | 24.2 | 7.3 % | 26.7 | 40.2 M + head | 0.1 x 1.4695 = 0.1470 | 0.39-0.64 | 0.78-1.46 | 0.13-1.30 | 0.16-0.24 | 0.21-0.51 | 0.099-0.253 | 197.1 |
+| v3_N3 | 118786 | running | 23.9 | 11 % | 26.5 | 40.2 M + head | 0.3 x 1.4497 = 0.4349 | (step 4,360: 0.48-1.08) | | | | | (0.44-0.46) | |
+| P+N benchmark | 118167 | 290 steps | 26.3 | 33 % | 27.3 | 46.7 M | 0.1 x 2.1859 = 0.2186 | | | | | | | |
+
+Calibration (first 200 steps at nutrient weight 0, 800 micro-batches): N1 reconstruction 3.3173, nutrient
+2.2574; N3 3.3469, 2.3087; P+N benchmark 3.3008, 1.5100.
+
+Reading (training losses only, not an evaluation):
+- The nutrient head does not cost reconstruction: N1's last-8 reconstruction (0.39-0.64, every sensor) is
+  within A's (0.39-0.69).
+- E1 uses more dimensions with the nutrient head: effective rank 197.1 vs 122.9 (one seed each; A seed 2 gives
+  the spread).
+- The head fits PISCES closely in training (normalised-log MSE 0.10-0.25 from 2.26 at calibration). This is a
+  fit to PISCES, which is never a readout (circular); the readouts are measured SFER nutrients, eDNA and the
+  residual-phosphate test.
+- With physics on, the starting nutrient loss was 1.51 instead of 2.26-2.31 (benchmark, 200 steps): physics
+  inputs already carry PISCES-relevant information, as expected for a physics-driven model. Not yet a result.
+- N runs train slower (24.2 vs 30.6 seq/s; 44 h vs 35 h).
