@@ -585,7 +585,7 @@ sbatch --account=191001-366746 --export=ALL,ARMS=A,LENGTHS=16,BATCHES=32,BENCH_S
 ```
 Paste the BENCHMARK line and the "nutrient weight calibrated" line.
 
-*L4. Stage 2 runs (~28 h each). Order (your call 2026-12-04): N1, N3 first (they add only a linear head:
+*L4. Stage 2 runs (N ~44 h, P ~41 h projected; CHAIN=1 covers an overrun of 48 h). Order (your call 2026-12-04): N1, N3 first (they add only a linear head:
 no need to wait for the benchmark, which checks P's fusion memory), then P after the benchmark, then PN
 with the better N weight. v3_A_s2 is postponed (weekend); no run depends on it, but the stage-2 decision
 needs the seed spread of v3_A_s1 and v3_A_s2, so final calls wait for it:*
@@ -1946,6 +1946,9 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-07 | 118786 | train v3_N3 running (started 02:44 CST Dec 7): nutrient weight calibrated over 800 micro-batches, reconstruction 3.3469, nutrient 2.3087 -> scale 1.4497, weight 0.3 x scale = 0.4349. At step 4,360 (6.5 h): recon 0.48-1.08, nut 0.44-0.46, 23.9 seq/s, loader wait 11 %, 26.5 GB -> ~45 h for 30,000 steps (CHAIN=1 covers an overrun). Next in the queue: v3_P |
+| 2026-12-07 | 118785 | train v3_N1 ✅ Training complete (follow-on 118826 cancelled itself), 06:34 CST Dec 5 to 02:44 CST Dec 7 = 44.2 h (v3_A_s1 34.9 h: the nutrient targets slow the loader). Nutrient weight calibrated over 800 micro-batches: reconstruction 3.3173, nutrient 2.2574 -> scale 1.4695, weight 0.1 x scale = 0.1470. Final losses: to paste (tail -3) |
+| 2026-12-05 | 118167 | benchmark P+N on v3 (arm A, physics + nutrients) ✅: 46.70 M params (A 40.2 M), 4 GPUs x 32, length 16, 290 steps timed, 26.3 seq/s, loader wait 33 %, peak 27.3 GB per GPU -> projected 40.6 h for 30,000 steps. P fits in memory at batch 32, no settings change. Calibration in the benchmark: reconstruction 3.3008, nutrient 1.5100 -> scale 2.1859, weight 0.1 -> 0.2186 |
 | 2026-12-05 | 117953 | train v3_A_s1 (arm A on the v3 tile store, seed 1) ✅ 30,000 steps in 34.9 h, started 19:13 CST Dec 3, ended 06:09 CST Dec 5; follow-on 117955 cancelled itself. 40.2 M params, 4 GPUs x 32, 858,365 anchors. 30.6 seq/s, 26.7 GB peak, loader wait 22.8 % (v2 runs ~0.1 %: the v3 reader is slower, worth a look before the global run). Last 8 records: recon 0.39-0.69 (OLCI 0.80-1.52, PACE 0.13-1.45, MODIS 0.16-0.26, VIIRS 0.22-0.54). Effective rank of E1 122.9 at step 30,000. The logged lr reads 0.0 at the start and end only because the log rounds to 4 decimals (warm-up and min_lr 1e-6). Evaluation waits for the N runs (one L5 job for all v3 runs) |
 | 2026-12-07 | 118784 | Bio-GO-SHIP stream (seven products): last batch tiled (176 granules), "nothing left to download", tile_observations index written (100,534,187 rows), then OOM-killed (256 GB) exporting the overpass table: the export held both tables as pandas Python strings. Fixed: Arrow export, dictionary-encoded text, sorted slices (`tiling3._table_arrow`, `_write_sorted`); same file schema. Also fixed `sena`: NaN azimuths were cast to 0 and 0-360 deg overflowed int16 above 327.67 deg (now (-180, 180], NaN -> FILL; `sena` is not read by any model or evaluation). Re-export with prep STEPS="index3 status" (K4b) |
 | 2026-12-01 | – | Decision (user): stage 2 with A, after the D7 check. D5 second seed cancelled; D7 (ν 0.7) training. Built the sensor-identity test (`oefm/model/sensor_id.py`, `--steps sensor`; I7) |
