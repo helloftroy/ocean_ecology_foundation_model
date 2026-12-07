@@ -605,14 +605,25 @@ sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --cpus-per-
   --job-name=oefm_feat --output=logs/%x_%j.out --error=logs/%x_%j.err \
   --wrap "export OEFM_ENV=/scratch/ptolemy/users/$USER/envs/oefm_gpu && source cluster/env.sh && export OEFM_TILE_STORE=v3 && python scripts/pisces_features.py data/eval_external/pisces_v3.npz && python scripts/physics_features.py data/eval_external/physics_v3.npz"
 ```
-L5b (one 1g.10gb GPU slice, after L5a; runs beside the training queue): first read of A seed 1 vs N1.
+L5a ✅ (118948): PISCES at 8,406 of 10,725 samples (the rest outside the cube or coarse coverage < 0.5),
+physics at 10,725 of 10,725.
+
+L5b (one 1g.10gb GPU slice; runs beside the training queue): first read of A seed 1 vs N1, on all samples.
 Direction only: the decision needs v3_A_s2 (seed spread), N3, then one full evaluation of all runs.
+`--batch 4`: batch 16 ran out of memory on the 10 GB slice (118949). PISCES is NOT in this job: probes
+score only samples with every feature set, and PISCES is missing at 2,319 (likely coastal) samples, which
+would drop them from the A vs N comparison too.
 ```bash
-sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 --dependency=afterok:<L5a id> \
-  --export=ALL,RUNS="v3_A_s1 v3_N1",TAG=stage2_n1,EXTRA="--windows causal retro retro1 retro3 seasonal --steps embed probes robust --robust rotate bootstrap spatial --extra-features data/eval_external/pisces_v3.npz data/eval_external/physics_v3.npz --concat v3_A_s1/e1+pisces/po4 v3_N1/e1+pisces/po4 v3_A_s1/e1+physics/all" cluster/evaluate.sbatch
+jid=$(sbatch --parsable --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="v3_A_s1 v3_N1",TAG=stage2_n1,EXTRA="--batch 4 --windows causal retro retro1 retro3 seasonal --steps embed probes robust --robust rotate bootstrap spatial --extra-features data/eval_external/physics_v3.npz --concat v3_A_s1/e1+physics/all" cluster/evaluate.sbatch)
 ```
-Paste back: `tail -60 logs/oefm_feat_<id>.out`, `tail -150 logs/oefm_eval_<id>.out`, and bring back
-`data/runs/eval_stage2_n1/*.csv`.
+L5c (CPU, after L5b, same embeddings): residual-phosphate test on the 8,406 samples with PISCES.
+```bash
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --dependency=afterok:$jid \
+  --export=ALL,RUNS="v3_A_s1 v3_N1",TAG=stage2_n1_resid,EXTRA="--embeddings-from stage2_n1 --windows causal retro retro1 retro3 --steps robust --robust rotate spatial --extra-features data/eval_external/pisces_v3.npz --concat v3_A_s1/e1+pisces/po4 v3_N1/e1+pisces/po4" cluster/evaluate.sbatch
+```
+Paste back: `tail -150 logs/oefm_eval_<L5b id>.out`, `tail -80 logs/oefm_eval_<L5c id>.out`, and bring
+back `data/runs/eval_stage2_n1/*.csv` and `data/runs/eval_stage2_n1_resid/*.csv`.
 
 *L2. A on v3, two seeds (ready 2026-12-03; GPU; ~28 h each, in parallel if the GPU cap allows, else one after the other):*
 ```bash
@@ -1963,6 +1974,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-07 | 118946 / 118948 / 118949 | L5a ❌ CPU env has no torch (scripts import evaluate) -> ✅ 118948 in oefm_gpu: PISCES 8,406 of 10,725 samples, physics 10,725 of 10,725. L5b ❌ CUDA OOM on the 1g.10gb slice at batch 16 -> --batch 4. L5 split: PISCES moved to a CPU job (L5c) so its 2,319 missing samples do not leave the A vs N comparison |
 | 2026-12-07 | 118786 | train v3_N3 running (started 02:44 CST Dec 7): nutrient weight calibrated over 800 micro-batches, reconstruction 3.3469, nutrient 2.3087 -> scale 1.4497, weight 0.3 x scale = 0.4349. At step 4,360 (6.5 h): recon 0.48-1.08, nut 0.44-0.46, 23.9 seq/s, loader wait 11 %, 26.5 GB -> ~45 h for 30,000 steps (CHAIN=1 covers an overrun). Next in the queue: v3_P |
 | 2026-12-07 | 118785 | train v3_N1 ✅ Training complete (follow-on 118826 cancelled itself), 06:34 CST Dec 5 to 02:44 CST Dec 7 = 44.2 h (v3_A_s1 34.9 h: the nutrient targets slow the loader). Nutrient weight calibrated over 800 micro-batches: reconstruction 3.3173, nutrient 2.2574 -> scale 1.4695, weight 0.1 x scale = 0.1470. Last 8 records: recon 0.39-0.64 (OLCI 0.78-1.46, PACE 0.13-1.30, MODIS 0.16-0.24, VIIRS 0.21-0.51; = A), nut 0.099-0.253, 24.2 seq/s, loader wait 7.3 %, 26.7 GB. Effective rank E1 197.1 (A 122.9). RESULTS.md Stage 2 |
 | 2026-12-05 | 118167 | benchmark P+N on v3 (arm A, physics + nutrients) ✅: 46.70 M params (A 40.2 M), 4 GPUs x 32, length 16, 290 steps timed, 26.3 seq/s, loader wait 33 %, peak 27.3 GB per GPU -> projected 40.6 h for 30,000 steps. P fits in memory at batch 32, no settings change. Calibration in the benchmark: reconstruction 3.3008, nutrient 1.5100 -> scale 2.1859, weight 0.1 -> 0.2186 |
