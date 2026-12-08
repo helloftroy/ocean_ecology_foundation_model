@@ -141,6 +141,37 @@ class TestLoaderV3(unittest.TestCase):
             clon, clat = C.tile_lonlat(C.zone_map()[zk], ix, iy, n=1)
             self.assertEqual(C.zone_of(clat.ravel(), clon.ravel())[0], zk)
 
+    def test_pointset_reads_only_point_tiles(self):
+        """Evaluation points on v3: only the region tiles holding a point are read, same sequences as all."""
+        import pandas as pd
+        from unittest import mock as m
+
+        from oefm.loader import TileSequences
+        from oefm.model import evaluate as E
+
+        tiles = sorted(self.idx["tile_id"].unique())
+        extra = ["Z+15_05:X+007Y+005"]                     # a region tile without a point
+        tid = self.seq(mode="retro").obs["tile_id"].iloc[0]   # a tile with usable observations
+        zk, ix, iy = C.parse_tile_id(tid)
+        lon, lat = C.tile_lonlat(C.zone_map()[zk], ix, iy)
+        pts = pd.DataFrame({"lat": [float(lat[10, 12])], "lon": [float(lon[10, 12])],
+                            "time_utc": ["2024-06-10T18:00:00Z"]})
+        if C.point_tile(float(pts.lat[0]), float(pts.lon[0]))[0] != tid:
+            self.skipTest("border tile")
+        with m.patch.object(E, "v3_region_tiles", return_value=tiles + extra), \
+             m.patch("oefm.loader.v3_region_tiles", return_value=tiles + extra), \
+             m.patch.object(E, "_obs_maker", return_value=None):
+            ps = E.PointSet(self.cfg, pts, "retro", "visible", 16, None)
+            self.assertEqual(sorted(ps.seq._by_tile), [tid])   # obs here = PACE anchors only
+            full = TileSequences(self.cfg, split="all", mode="retro", length=16, anchors="pace", sensors=None,
+                                 pace="visible", selection="recent", include_300m=True, physics=False,
+                                 window_days=E.WINDOWS["retro"]["days"])
+            a = ps.seq.sequence_for_point(float(pts.lat[0]), float(pts.lon[0]), "2024-06-10T18:00:00Z")
+            b = full.sequence_for_point(float(pts.lat[0]), float(pts.lon[0]), "2024-06-10T18:00:00Z")
+            self.assertEqual(len(a["obs"]), len(b["obs"]))
+            self.assertGreater(len(a["obs"]), 0)
+            self.assertEqual([o["granule_key"] for o in a["obs"]], [o["granule_key"] for o in b["obs"]])
+
     def test_stale_rows_pruned_and_guarded(self):
         db = tiling3.v3_db(self.cfg)
         with db:
@@ -177,6 +208,29 @@ class TestLoaderV3(unittest.TestCase):
         with self.assertRaises(ValueError):
             set_tile_store(cfg, "v9")
         os.environ.pop("OEFM_TILE_STORE", None)
+
+
+class TestStatsDirPerStore(unittest.TestCase):
+    def test_mapping_per_tile_store(self):
+        import os
+        from types import SimpleNamespace
+
+        from oefm import normstats
+        from oefm.config import REPO_ROOT
+
+        cfg = SimpleNamespace(raw={"processing": {"stats_dir": {"v2": "a/v2", "v3": "b/v3"}}})
+        old = os.environ.get("OEFM_TILE_STORE")
+        try:
+            for store, want in (("v2", "a/v2"), ("v3", "b/v3")):
+                os.environ["OEFM_TILE_STORE"] = store
+                self.assertEqual(normstats.stats_dir(cfg), REPO_ROOT / want)
+            cfg.raw["processing"]["stats_dir"] = "c/any"
+            self.assertEqual(normstats.stats_dir(cfg), REPO_ROOT / "c/any")
+        finally:
+            if old is None:
+                os.environ.pop("OEFM_TILE_STORE", None)
+            else:
+                os.environ["OEFM_TILE_STORE"] = old
 
 
 if __name__ == "__main__":

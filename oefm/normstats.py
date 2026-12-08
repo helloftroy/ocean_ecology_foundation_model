@@ -35,16 +35,19 @@ HERITAGE = ["modisa_oc", "viirsn_oc", "viirsj1_oc", "viirsj2_oc", "olcia_efr_oc"
 def stats_dir(cfg: Config) -> Path:
     """Normalisation statistics and the PACE ridge. `processing.stats_dir` (relative to the repo
     root, or absolute) points a config at another config's statistics, e.g. the BioGO-SHIP data
-    embedded with the Florida-trained encoders."""
+    embedded with the Florida-trained encoders: a path (any tile store), or a mapping per tile store
+    {v2: ..., v3: ...} (a store missing from the mapping uses this config's own statistics)."""
     from .config import REPO_ROOT
+    from .loader import tile_store
 
+    store = tile_store(cfg)
     other = (cfg.raw.get("processing") or {}).get("stats_dir")
+    if isinstance(other, dict):
+        other = other.get(store)
     if other:
         p = Path(other)
         return p if p.is_absolute() else REPO_ROOT / p
-    from .loader import tile_store
-
-    if tile_store(cfg) == "v3":                 # v3 statistics: kept apart from the v2 runs' statistics
+    if store == "v3":                           # v3 statistics: kept apart from the v2 runs' statistics
         from .tiling3 import v3_root
 
         return v3_root(cfg) / "train_stats" / str(cfg.raw.get("phase", "default"))

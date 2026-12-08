@@ -73,7 +73,7 @@ import numpy as np
 import torch
 
 from ..config import load_config
-from ..loader import TileSequences
+from ..loader import TileSequences, tile_store, v3_region_tiles
 from ..normstats import stats_dir
 from ..spectral import Normalizer
 from ..targets import eval_dir
@@ -175,9 +175,15 @@ class PointSet(torch.utils.data.Dataset):
         self.pts = points.reset_index(drop=True)
         self.offset = float(offset_days) * 86400.0
         self.physics = physics
+        tiles = None
+        if tile_store(cfg) == "v3":   # only the region tiles holding a point (a global index has ~1e8 rows);
+            from ..catalog import point_tile  # same sequences as reading every region tile
+
+            held = {point_tile(float(la), float(lo))[0] for la, lo in zip(self.pts["lat"], self.pts["lon"])}
+            tiles = sorted(held & set(v3_region_tiles(cfg)))
         self.seq = TileSequences(cfg, split="all", mode=spec["mode"], length=length, anchors="pace", sensors=sensors,
                                  pace="drop" if pace == "drop" else "visible", selection="recent",
-                                 include_300m=True, physics=physics, window_days=spec["days"])
+                                 include_300m=True, physics=physics, window_days=spec["days"], tiles=tiles)
         self.te = _obs_maker(cfg)
 
     def __len__(self) -> int:

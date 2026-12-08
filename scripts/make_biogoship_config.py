@@ -168,7 +168,8 @@ def main(argv=None) -> None:
         "time": {"physical_lead_days": 0},
         "physical": {},
         "targets": {},
-        "processing": {"stats_dir": "data/processed/regional/tiles/v2/train_stats",
+        "processing": {"stats_dir": {"v2": "data/processed/regional/tiles/v2/train_stats",
+                                      "v3": "data/processed/global/tiles/v3/train_stats/pilot_florida_gulf"},
                        "v3_root": "data/processed/global/tiles/v3"},   # one catalog_v1 store for every config
         "runs_root": "data/runs",
         "zones": zones,

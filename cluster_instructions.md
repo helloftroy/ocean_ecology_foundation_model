@@ -500,6 +500,21 @@ The bench log starts with the Granite reproduction check (must give all KOs 17.6
 A 13.71, Dp 16.36, B 10.33, De 18.89). After H, rerun J4 with D and D3 added (`TAG=stage1_5`); after
 the global retrain (J5), with the retrained winner.
 
+*J4 on the v3 runs (2026-12-08; Bio-GO-SHIP exists only as v3 tiles, so the v2 stage-1 runs cannot be
+embedded there).* The embed step now takes the tile store from the runs, `processing.stats_dir` in
+config/biogoship.yaml maps v2 / v3 to Florida's statistics (v3: tiles/v3/train_stats/pilot_florida_gulf),
+and evaluation points on v3 read only the region tiles that hold a sample. Embedding on a 1g.10gb slice
+(the full A100s are busy with training), batch 4:
+```bash
+git pull
+jid=$(sbatch --parsable --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="v3_A_s1 v3_N1",TAG=v3_n1,EXTRA="--batch 4" cluster/biogoship_embed.sbatch)
+sbatch --account=191001-366746 --gres=none --dependency=afterok:$jid --export=ALL,TAG=v3_n1 cluster/biogoship_bench.sbatch
+```
+Paste back `tail -40` of the embed log and `tail -200` of the bench log; copy
+`data_biogoship/runs/eval_v3_n1/biogoship_*.csv` to `multimodal_seusmbol/eval_results/biogoship_v3_n1/`.
+Granite reproduction check as above. Rerun with N3 / P / PN / A seed 2 added (new TAG) when they exist.
+
 *J5 (after 2.11).* Retrain the 2.11 winner on Florida + the Bio-GO-SHIP corridors, then rerun J4.
 Not built yet: a training set over two data roots, and normalisation statistics over both.
 
@@ -1974,6 +1989,8 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-08 | 118954 | L5b eval stage2_n1 ✅ (v3_A_s1, v3_N1; 14:04 CST Dec 7 to 03:26 CST Dec 8): causal 10,725 samples, 9,992 with a valid observation in the 3x3 cells (1,994 with PACE), 2,045 s per window/pace on the 1g slice at batch 4; effective rank at the samples: A e1 126.3, e3 295.8; N1 e1 184.7, e3 387.8. CSVs to analyse |
+| 2026-12-08 | 118970 | K4b ✅ Bio-GO-SHIP index re-exported: tile_observations 100,534,187 rows, overpasses 413,767,549 rows (0 stale rows). All seven products done, 0 clipped: granules / stored tiles / overpasses: MODIS-Aqua 18,538 / 10,814,917 / 65,054,035; OLCI-A 14,400 / 4,966,248 / 16,829,671; OLCI-B 13,634 / 4,657,592 / 15,920,032; PACE AOP 10,545 / 9,579,546 / 43,819,569; VIIRS-J1 18,162 / 23,366,319 / 96,561,792; VIIRS-J2 13,856 / 22,950,375 / 73,335,560; VIIRS-SNPP 18,965 / 24,199,190 / 102,246,890 (108,100 granules = the manifest). J4 made v3-ready (store from the runs, stats_dir per store, point tiles only); 106 tests pass |
 | 2026-12-07 | 118873 | K4b re-export ❌ prune removed 0 stale rows, then ArrowInvalid "offset overflow": a 1e8-row text column passes 2 GB when the sort concatenates chunks (32-bit string offsets). Fixed: large_string while exporting, one chunk per column, plain string in the file (tested with a 2.3 GB column). Rerun K4b |
 | 2026-12-07 | 118946 / 118948 / 118949 | L5a ❌ CPU env has no torch (scripts import evaluate) -> ✅ 118948 in oefm_gpu: PISCES 8,406 of 10,725 samples, physics 10,725 of 10,725. L5b ❌ CUDA OOM on the 1g.10gb slice at batch 16 -> --batch 4. L5 split: PISCES moved to a CPU job (L5c) so its 2,319 missing samples do not leave the A vs N comparison |
 | 2026-12-07 | 118786 | train v3_N3 running (started 02:44 CST Dec 7): nutrient weight calibrated over 800 micro-batches, reconstruction 3.3469, nutrient 2.3087 -> scale 1.4497, weight 0.3 x scale = 0.4349. At step 4,360 (6.5 h): recon 0.48-1.08, nut 0.44-0.46, 23.9 seq/s, loader wait 11 %, 26.5 GB -> ~45 h for 30,000 steps (CHAIN=1 covers an overrun). Next in the queue: v3_P |
