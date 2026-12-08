@@ -513,7 +513,18 @@ sbatch --account=191001-366746 --gres=none --dependency=afterok:$jid --export=AL
 ```
 Paste back `tail -40` of the embed log and `tail -200` of the bench log; copy
 `data_biogoship/runs/eval_v3_n1/biogoship_*.csv` to `multimodal_seusmbol/eval_results/biogoship_v3_n1/`.
-Granite reproduction check as above. Rerun with N3 / P / PN / A seed 2 added (new TAG) when they exist.
+Granite reproduction check: with the current bundle (R71) all KOs 16.86, C 51.87, D 13.18, A 13.01,
+Dp 15.57, B 10.68, De 20.01. **The cluster had the pre-R71 bundle** (v3_n1 reproduced 17.60 / 53.80 / ...,
+depth covariate = KO-assigned reads). Replace it, then rescore (CPU only; the embeddings are kept):
+```bash
+# laptop, from multimodal_seusmbol/:
+scp biogoship_granite_kegg/data/results/benchmark_export.zip hmp278@ptolemy-login-2.arc.msstate.edu:/scratch/ptolemy/users/hmp278/ocean_ecology_foundation_model/data_biogoship/processed/regional/eval/
+# Ptolemy:
+cd data_biogoship/processed/regional/eval && mv benchmark_export benchmark_export_preR71 && unzip -q benchmark_export.zip && cd -
+git pull
+sbatch --account=191001-366746 --gres=none --export=ALL,TAG=v3_n1 cluster/biogoship_bench.sbatch
+```
+Rerun with N3 / P / PN / A seed 2 added (new TAG) when they exist.
 
 *J5 (after 2.11).* Retrain the 2.11 winner on Florida + the Bio-GO-SHIP corridors, then rerun J4.
 Not built yet: a training set over two data roots, and normalisation statistics over both.
@@ -1989,6 +2000,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-08 | bgs embed / bench v3_n1 | J4 on v3_A_s1, v3_N1 ✅ but with the pre-R71 bundle (Granite check 17.60 / 53.80 = old values): all KOs A 5.15, N1 5.07, Granite (same 1,162 tiles) 14.42, raw 5.10; C A 23.27, N1 30.58, Granite 46.02. PACE subset step degenerate (~ -1e30). Extended step now uses read pairs as the depth covariate. Coastal check: PISCES vs measured SFER Spearman PO4 0.03, NO3 -0.16 at every depth class. Next: replace the bundle and rescore |
 | 2026-12-08 | 118954 | L5b eval stage2_n1 ✅ (v3_A_s1, v3_N1; 14:04 CST Dec 7 to 03:26 CST Dec 8): causal 10,725 samples, 9,992 with a valid observation in the 3x3 cells (1,994 with PACE), 2,045 s per window/pace on the 1g slice at batch 4; effective rank at the samples: A e1 126.3, e3 295.8; N1 e1 184.7, e3 387.8. Analysed (scripts/stage2_compare.py; RESULTS.md Stage 2): N1 - A eDNA siteout +0.007, blockout +0.004; SFER PO4/NO3 R^2 < 0 for every set; A + physics/all - A eDNA +0.020 to +0.032 on every split |
 | 2026-12-08 | 118970 | K4b ✅ Bio-GO-SHIP index re-exported: tile_observations 100,534,187 rows, overpasses 413,767,549 rows (0 stale rows). All seven products done, 0 clipped: granules / stored tiles / overpasses: MODIS-Aqua 18,538 / 10,814,917 / 65,054,035; OLCI-A 14,400 / 4,966,248 / 16,829,671; OLCI-B 13,634 / 4,657,592 / 15,920,032; PACE AOP 10,545 / 9,579,546 / 43,819,569; VIIRS-J1 18,162 / 23,366,319 / 96,561,792; VIIRS-J2 13,856 / 22,950,375 / 73,335,560; VIIRS-SNPP 18,965 / 24,199,190 / 102,246,890 (108,100 granules = the manifest). J4 made v3-ready (store from the runs, stats_dir per store, point tiles only); 106 tests pass |
 | 2026-12-07 | 118873 | K4b re-export ❌ prune removed 0 stale rows, then ArrowInvalid "offset overflow": a 1e8-row text column passes 2 GB when the sort concatenates chunks (32-bit string offsets). Fixed: large_string while exporting, one chunk per column, plain string in the file (tested with a 2.3 GB column). Rerun K4b |

@@ -20,7 +20,7 @@ Steps:
             2-3 cruises: indicative only.
   extended  all samples, grouped into tiles by the new model's input: same cruise, same 1.2 km cell
             (zone grid slot), same UTC day and same sequencing platform. Targets = mean of the
-            samples' targets; log10_ko_reads = tile mean of log10(ko_reads). Platform is a
+            samples' targets; log10_depth = tile mean of log10(read_pairs) (ko_reads in pre-R71 bundles). Platform is a
             three-level factor (NovaSeq 6000, NovaSeq X, HiSeq 4000: the pre-2016 cruises add HiSeq).
             Same protocol (copy of benchmark_eval.run with a categorical platform term), 16 cruises.
   report    per target: explained share of the non-technical and of the reproducible non-technical
@@ -224,14 +224,17 @@ def extended_tiles(cfg, bundle: Path):
     s["slot"] = slot
     s["day"] = s["time_utc"].str[:10]
     s["platform_level"] = s["platform"].where(s["platform"].isin(PLATFORM_LEVELS), "NovaSeq X")
-    s["log10_ko_reads"] = np.log10(s["ko_reads"].astype(float))
+    # depth covariate as the bundle's benchmark_eval: read pairs sequenced since R71 (2026-11-24); bundles
+    # before that have only ko_reads (KO-assigned reads, which partly track the eukaryote fraction)
+    depth = "read_pairs" if "read_pairs" in s.columns else "ko_reads"
+    s["log10_depth"] = np.log10(s[depth].astype(float))
     g = s.groupby(["cruise", "slot", "day", "platform_level"], sort=True)
     rows, members = [], {}
     for i, ((cruise, sl, day, plat), d) in enumerate(g):
         tk = f"x{i:05d}"
         members[tk] = list(d["sample_key"])
         rows.append({"tile_key": tk, "cruise": cruise, "platform_level": plat, "k_samples": len(d),
-                     "sample_keys": ";".join(d["sample_key"]), "log10_ko_reads": float(d["log10_ko_reads"].mean()),
+                     "sample_keys": ";".join(d["sample_key"]), "log10_depth": float(d["log10_depth"].mean()),
                      "slot": sl, "day": day})
     return pd.DataFrame(rows).set_index("tile_key"), members
 
@@ -262,7 +265,7 @@ def run_extended(be, tiles, targets_by: dict, feats, name: str, pcs: int, keep: 
         x = feats.loc[Y.index].to_numpy(float)
         y = Y.to_numpy(float)
         cr = tt["cruise"].to_numpy()
-        ya, tech = technical3(y, tt["platform_level"].to_numpy(), tt["log10_ko_reads"].to_numpy())
+        ya, tech = technical3(y, tt["platform_level"].to_numpy(), tt["log10_depth"].to_numpy())
         pred = np.full_like(ya, np.nan)
         for c in np.unique(cr):
             te, tr = np.where(cr == c)[0], np.where(cr != c)[0]

@@ -49,6 +49,10 @@ Every new result goes here in the same commit as the code or job it comes from.
    unpredictable (R^2 < 0) with or without it. Physics added downstream to A gives eDNA +0.020 to +0.032 on
    every split, the bar P has to clear. A and N1 beat the location-and-season baseline by ~0.29-0.30 on
    new stations and blocks (eval stage2_n1).
+11. (2026-12-08) PISCES does not track measured SFER PO4 / NO3 anywhere on the shelf (Spearman 0.03 / -0.16;
+   measured values mostly at detection), which explains why N cannot help them. On Bio-GO-SHIP the
+   Florida-trained E1 is far below Granite (all KOs 5.2 vs 14.4) and near raw reflectance: out of domain and
+   without temperature (pre-R71 bundle; rerun pending).
 
 ## Stage 1 results (job 116376, 2026-11-22): arm A (masked reconstruction) leads on every measure
 Frozen final weights (step 30,000) of all three arms. CSVs on the laptop in
@@ -956,3 +960,103 @@ Reading:
   the station (as in the stage-1 pressure tests). Fish: A +0.051 [+0.022, +0.081].
 - The higher effective rank of N1 (185 vs 126) did not turn into better probes.
 - Not computed yet: the >= 75 % of held-out cruises criterion (needs a per-cruise breakdown; builds next).
+
+### Coastal check (a): PISCES vs measured SFER nutrients by bottom depth (2026-12-08)
+
+`scripts/pisces_vs_sfer.py` on `eval_results/stage2_n1/` (pisces_v3.npz from job 118948, the matched SFER
+set, ETOPO1 depth at the station). PISCES = normalised log at the sample's 9.6 km coarse cell and UTC day;
+measured log-transformed (floor 0.01 uM). Correlations do not depend on PISCES's normalisation.
+
+| Variable | Bottom depth | Samples | With PISCES | Share | Spearman | Pearson (log) | R^2 (log, linear) | Median measured (uM) |
+|---|---|---|---|---|---|---|---|---|
+| po4 | all | 3172 | 1992 | 63% | 0.028 | 0.044 | 0.002 | 0.050 |
+| po4 | <10 m (incl. land cells) | 1595 | 843 | 53% | 0.035 | 0.055 | 0.003 | 0.060 |
+| po4 | 10-20 m | 624 | 331 | 53% | 0.043 | 0.052 | 0.003 | 0.047 |
+| po4 | 20-50 m | 767 | 706 | 92% | -0.035 | 0.022 | 0.000 | 0.040 |
+| po4 | 50-200 m | 184 | 110 | 60% | 0.118 | 0.173 | 0.030 | 0.044 |
+| po4 | >200 m | 2 | 2 | 100% | - | - | - | 0.035 |
+| no3 | all | 3153 | 1984 | 63% | -0.164 | -0.153 | 0.023 | 0.040 |
+| no3 | <10 m (incl. land cells) | 1588 | 840 | 53% | -0.112 | -0.104 | 0.011 | 0.046 |
+| no3 | 10-20 m | 622 | 331 | 53% | -0.182 | -0.186 | 0.034 | 0.046 |
+| no3 | 20-50 m | 761 | 703 | 92% | -0.169 | -0.155 | 0.024 | 0.030 |
+| no3 | 50-200 m | 180 | 108 | 60% | -0.164 | -0.197 | 0.039 | 0.040 |
+| no3 | >200 m | 2 | 2 | 100% | - | - | - | 0.010 |
+
+Measured surface nutrients are near detection: PO4 median 0.050 uM (quartiles 0.028-0.088), 32 % <= 0.03;
+NO3 median 0.040 uM (quartiles 0.010-0.129), 56 % <= 0.05. SFER is entirely shelf (2 of 3,174 samples over
+> 200 m), so it cannot test the open-ocean side of your note.
+
+Reading:
+- **PISCES carries no information about the measured SFER nutrients, at any shelf depth**: PO4 Spearman
+  0.03 overall (-0.04 to 0.12 by class), NO3 Spearman -0.16 (slightly inverse in every class). 37 % of SFER
+  samples have no PISCES value (coarse cell < 50 % ocean), most of them nearshore (47 % missing < 20 m).
+- This explains the stage-2 nutrient result: N teaches E1 PISCES, which on this shelf does not track
+  measured PO4 / NO3, so N cannot make them predictable. It also says nothing predicts them here
+  (site_season R^2 < 0 too): most values sit at the detection limit.
+- Consistent with your note (modeled ~ measured offshore, poor at the coast); the offshore half needs an
+  offshore dataset (Bio-GO-SHIP, or GO-SHIP bottle nutrients) to check.
+
+### Bio-GO-SHIP benchmark, v3_A_s1 and v3_N1 (jobs bgs embed + bench, eval v3_n1, 2026-12-08)
+
+**Caveat: run with the pre-R71 bundle on the cluster** (depth covariate log10 KO-assigned reads; the Granite
+check reproduced that bundle's values exactly: all KOs 17.60, C 53.80, D 13.96, A 13.71, Dp 16.36, B 10.33,
+De 18.89). The current bundle (R71, 2026-11-24) uses log10 read pairs sequenced and gives Granite 16.86 / 51.87
+/ 13.18 / 13.01 / 15.57 / 10.68 / 20.01. KO-assigned reads partly track the eukaryote fraction, so C is the
+target most affected. Comparisons below are within one bundle (Granite rerun on the same tiles), so they are
+internally fair; rerun with the current bundle before quoting numbers.
+
+% of non-technical variance explained (leave-one-cruise-out ridge, the bundle's protocol); paired = the
+benchmark tiles with features (causal 1,162, retro 1,160 of 1,215); pcs0 = all standardised dimensions
+instead of the first 32 PCs.
+
+| Features | Tiles | clr_all | C | D | A | Dp | B | De |
+|---|---|---|---|---|---|---|---|---|
+| granite_check | 1215 | 17.60 | 53.80 | 13.96 | 13.71 | 16.36 | 10.33 | 18.89 |
+| granite_on_causal | 1162 | 14.42 | 46.02 | 12.22 | 11.19 | 13.73 | 9.00 | 16.48 |
+| raw_causal | 1162 | 5.10 | 20.52 | 6.10 | 2.68 | 4.42 | 3.30 | 6.88 |
+| v3_A_s1_e1_causal | 1162 | 5.15 | 23.27 | 4.35 | 3.03 | 2.70 | 3.44 | 9.27 |
+| v3_A_s1_e1_causal_pcs0 | 1162 | 6.24 | 26.68 | 5.43 | 3.16 | 3.08 | 4.54 | 10.73 |
+| v3_A_s1_e3_causal | 1162 | 5.22 | 23.49 | 4.60 | 2.99 | 2.70 | 3.45 | 9.44 |
+| v3_N1_e1_causal | 1162 | 5.07 | 30.58 | 3.61 | 1.27 | 0.37 | 3.58 | 9.75 |
+| v3_N1_e1_causal_pcs0 | 1162 | 6.22 | 32.79 | 4.91 | 2.34 | 1.60 | 4.47 | 10.51 |
+| v3_N1_e3_causal | 1162 | 5.29 | 29.67 | 4.14 | 1.79 | 1.10 | 3.67 | 10.31 |
+| granite_on_retro | 1160 | 14.91 | 47.08 | 12.47 | 11.63 | 14.28 | 9.10 | 16.47 |
+| raw_retro | 1160 | 3.29 | 16.02 | 4.38 | 1.31 | 2.50 | 2.15 | 4.50 |
+| v3_A_s1_e1_retro | 1160 | 7.08 | 30.71 | 6.09 | 3.52 | 3.86 | 4.43 | 10.65 |
+| v3_A_s1_e1_retro_pcs0 | 1160 | 7.39 | 31.06 | 6.91 | 3.27 | 3.95 | 5.48 | 11.97 |
+| v3_N1_e1_retro | 1160 | 4.11 | 31.98 | 2.44 | -0.34 | -1.60 | 3.74 | 10.53 |
+| v3_N1_e1_retro_pcs0 | 1160 | 5.79 | 33.28 | 4.61 | 1.45 | 0.78 | 4.64 | 11.54 |
+
+% of reproducible non-technical variance, causal: Granite (same tiles) clr_all 20.87, C 50.40; A e1 7.45, 25.49;
+N1 e1 7.34, 33.50. Median per-column R^2 (x100), causal: Granite clr_all 10.42; A e1 1.93; N1 e1 2.77; raw 4.70.
+
+Extended set (all samples grouped by cruise, 1.2 km cell, day and platform; categorical platform; causal
+1,630, retro 1,597 tiles; no Granite on these):
+
+| Features | Tiles | clr_all | C | D | A | Dp | B | De |
+|---|---|---|---|---|---|---|---|---|
+| raw_causal | 1630 | 3.03 | 12.30 | 4.49 | 2.32 | 3.34 | 1.68 | 2.44 |
+| v3_A_s1_e1_causal | 1630 | 7.44 | 29.76 | 6.18 | 4.85 | 5.19 | 5.32 | 12.07 |
+| v3_A_s1_e3_causal | 1630 | 7.01 | 28.28 | 6.06 | 4.50 | 4.75 | 5.32 | 12.14 |
+| v3_N1_e1_causal | 1630 | 5.94 | 27.67 | 4.91 | 3.01 | 2.65 | 4.78 | 10.90 |
+| v3_N1_e3_causal | 1630 | 5.91 | 25.37 | 5.41 | 3.20 | 3.07 | 4.64 | 10.92 |
+| raw_retro | 1597 | 3.17 | 16.46 | 4.26 | 1.66 | 2.45 | 1.79 | 3.70 |
+| v3_A_s1_e1_retro | 1597 | 9.00 | 35.42 | 7.43 | 5.25 | 5.91 | 6.32 | 14.07 |
+| v3_N1_e1_retro | 1597 | 4.82 | 31.02 | 3.50 | 0.53 | -0.29 | 4.54 | 11.34 |
+
+PACE subset (87 / 91 tiles, 2-3 cruises): the explained shares are ~ -1e28 to -1e31 for every set including
+Granite, i.e. the non-technical variance is ~ 0 after technical removal on so few tiles; this step is broken
+at this size and not readable.
+
+Reading:
+- **Out of its training domain, the Florida-trained encoder is far below Granite**: all KOs 5.2 (A) vs 14.4
+  (Granite, same tiles), C 23.3 vs 46.0; about the level of raw reflectance (5.1). In Florida A beat Granite by
+  +0.12-0.14 R^2 (headline 6). Expected before J5 (training on the Bio-GO-SHIP corridors).
+- **Temperature is likely most of the gap**: in the Bio-GO-SHIP project, in-situ temperature alone explained
+  11.17 % of all KOs and raw OLCI + SST 13.61 % (current bundle), while our E1 is optical only. P (physics
+  incl. SST, MLD) and the downstream physics control should be run on Bio-GO-SHIP.
+- **N1 vs A matches your Bio-GO-SHIP experience**: N1 raises C (eukaryote : prokaryote reads) 23.3 -> 30.6
+  (pcs0 26.7 -> 32.8) and lowers the prokaryote targets A 3.0 -> 1.3 and Dp 2.7 -> 0.4 (pcs0 3.2 -> 2.3,
+  3.1 -> 1.6); all KOs unchanged (5.15 vs 5.07). C is the target most affected by the depth covariate,
+  so this needs the R71 rerun before it counts.
+- Retro windows help A (all KOs 7.08 vs 5.15 causal) but not N1 (4.11).
