@@ -44,6 +44,11 @@ Every new result goes here in the same commit as the code or job it comes from.
    (A shift cost +0.091); refitting on MODIS-only embeddings removes it.
 9. A + D5 concatenated is not worth offering: it costs eDNA skill on new stations (A - (A+D5) +0.021
    [+0.017, +0.024]) and its SFER gain is mostly in phosphate, which no model predicts (R^2 < 0).
+10. (Provisional, one A seed, 2026-12-08) The PISCES nutrient head (N1) barely changes E1's skill:
+   eDNA on held-out stations +0.007 [+0.003, +0.012], blocks +0.004; measured SFER PO4 / NO3 stay
+   unpredictable (R^2 < 0) with or without it. Physics added downstream to A gives eDNA +0.020 to +0.032 on
+   every split, the bar P has to clear. A and N1 beat the location-and-season baseline by ~0.29-0.30 on
+   new stations and blocks (eval stage2_n1).
 
 ## Stage 1 results (job 116376, 2026-11-22): arm A (masked reconstruction) leads on every measure
 Frozen final weights (step 30,000) of all three arms. CSVs on the laptop in
@@ -810,3 +815,144 @@ Reading (training losses only, not an evaluation):
 - With physics on, the starting nutrient loss was 1.51 instead of 2.26-2.31 (benchmark, 200 steps): physics
   inputs already carry PISCES-relevant information, as expected for a physics-driven model. Not yet a result.
 - N runs train slower (24.2 vs 30.6 seq/s; 44 h vs 35 h).
+
+### First evaluation: v3_A_s1 vs v3_N1 (job 118954, eval stage2_n1, 2026-12-08)
+
+Direction only: one seed of A (the rule needs the v3_A_s1 / v3_A_s2 spread), N3 still training.
+All 10,725 samples; causal window; 9,992 with a valid observation in the 3 x 3 cells (1,994 with PACE).
+Effective rank at the samples: A e1 126.3, e3 295.8; N1 e1 184.7, e3 387.8. A cell = dataset x family x
+test year (x split); value = family median test R^2, sequencing covariates on for eDNA. Intervals
+resample whole test years (`scripts/stage2_compare.py`; full table in
+`eval_results/stage2_n1/stage2_compare.csv`). Splits: rotate = held-out year, randfold = random folds,
+siteout = held-out 0.05 deg stations, blockout = held-out 0.5 deg blocks (siteout / blockout primary).
+Fish (CRCP, MaxN) only in the year rotation.
+
+**N1 - A (the nutrient head):**
+
+| Set | Split | Cells | v3_N1/e1 | v3_A_s1/e1 | Difference | 95 % (years) | Share a > b |
+|---|---|---|---|---|---|---|---|
+| edna | rotate | 70 | 0.328 | 0.327 | +0.001 | [-0.006, +0.006] | 49% |
+| edna | randfold | 70 | 0.318 | 0.318 | +0.000 | [-0.008, +0.006] | 51% |
+| edna | siteout | 70 | 0.259 | 0.252 | +0.007 | [+0.003, +0.012] | 59% |
+| edna | blockout | 70 | 0.247 | 0.243 | +0.004 | [+0.002, +0.005] | 54% |
+| edna_16S | rotate | 35 | 0.383 | 0.383 | -0.000 | [-0.003, +0.005] | 49% |
+| edna_16S | randfold | 35 | 0.373 | 0.379 | -0.005 | [-0.014, +0.000] | 40% |
+| edna_16S | siteout | 35 | 0.304 | 0.300 | +0.003 | [-0.004, +0.012] | 54% |
+| edna_16S | blockout | 35 | 0.289 | 0.286 | +0.002 | [-0.007, +0.009] | 46% |
+| edna_18S | rotate | 35 | 0.273 | 0.271 | +0.002 | [-0.011, +0.014] | 49% |
+| edna_18S | randfold | 35 | 0.263 | 0.258 | +0.005 | [-0.003, +0.013] | 63% |
+| edna_18S | siteout | 35 | 0.215 | 0.204 | +0.011 | [+0.004, +0.018] | 63% |
+| edna_18S | blockout | 35 | 0.205 | 0.200 | +0.005 | [+0.001, +0.010] | 63% |
+| fish | rotate | 11 | 0.033 | 0.037 | -0.004 | [-0.011, +0.005] | 36% |
+| sfer | rotate | 32 | 0.242 | 0.238 | +0.004 | [-0.009, +0.016] | 59% |
+| sfer | randfold | 32 | 0.239 | 0.236 | +0.003 | [-0.004, +0.010] | 53% |
+| sfer | siteout | 32 | 0.149 | 0.140 | +0.009 | [-0.023, +0.044] | 66% |
+| sfer | blockout | 32 | 0.189 | 0.191 | -0.001 | [-0.012, +0.010] | 38% |
+| sfer:chl | rotate | 8 | 0.700 | 0.695 | +0.005 | [-0.001, +0.012] | 62% |
+| sfer:chl | randfold | 8 | 0.698 | 0.696 | +0.002 | [-0.005, +0.010] | 50% |
+| sfer:chl | siteout | 8 | 0.678 | 0.676 | +0.002 | [-0.011, +0.015] | 62% |
+| sfer:chl | blockout | 8 | 0.664 | 0.675 | -0.011 | [-0.024, +0.001] | 38% |
+| sfer:si | rotate | 8 | 0.373 | 0.364 | +0.009 | [-0.014, +0.033] | 50% |
+| sfer:si | randfold | 8 | 0.357 | 0.357 | -0.001 | [-0.020, +0.023] | 38% |
+| sfer:si | siteout | 8 | 0.297 | 0.281 | +0.016 | [-0.017, +0.051] | 62% |
+| sfer:si | blockout | 8 | 0.301 | 0.293 | +0.008 | [-0.015, +0.038] | 38% |
+| sfer:po4 | rotate | 8 | -0.029 | -0.035 | +0.006 | [-0.012, +0.025] | 62% |
+| sfer:po4 | randfold | 8 | -0.032 | -0.031 | -0.001 | [-0.012, +0.012] | 50% |
+| sfer:po4 | siteout | 8 | -0.234 | -0.231 | -0.003 | [-0.103, +0.084] | 75% |
+| sfer:po4 | blockout | 8 | -0.094 | -0.090 | -0.005 | [-0.024, +0.017] | 38% |
+| sfer:no3 | rotate | 8 | -0.075 | -0.071 | -0.004 | [-0.027, +0.013] | 62% |
+| sfer:no3 | randfold | 8 | -0.067 | -0.077 | +0.010 | [+0.001, +0.019] | 75% |
+| sfer:no3 | siteout | 8 | -0.146 | -0.166 | +0.021 | [-0.028, +0.068] | 62% |
+| sfer:no3 | blockout | 8 | -0.113 | -0.114 | +0.001 | [-0.017, +0.025] | 38% |
+
+**A + physics added downstream - A (the P control; `physics/all` = sample-day and 30-day means of the 13
+variables + 30-day max MLD):**
+
+| Set | Split | Cells | v3_A_s1/e1+physics/all | v3_A_s1/e1 | Difference | 95 % (years) | Share a > b |
+|---|---|---|---|---|---|---|---|
+| edna | rotate | 70 | 0.347 | 0.327 | +0.020 | [+0.014, +0.025] | 77% |
+| edna | randfold | 70 | 0.339 | 0.318 | +0.021 | [+0.016, +0.026] | 81% |
+| edna | siteout | 70 | 0.285 | 0.252 | +0.032 | [+0.021, +0.043] | 79% |
+| edna | blockout | 70 | 0.271 | 0.243 | +0.028 | [+0.022, +0.034] | 77% |
+| edna_16S | rotate | 35 | 0.403 | 0.383 | +0.020 | [+0.013, +0.027] | 80% |
+| edna_16S | randfold | 35 | 0.399 | 0.379 | +0.021 | [+0.014, +0.028] | 86% |
+| edna_16S | siteout | 35 | 0.334 | 0.300 | +0.034 | [+0.019, +0.048] | 80% |
+| edna_16S | blockout | 35 | 0.322 | 0.286 | +0.036 | [+0.026, +0.046] | 77% |
+| edna_18S | rotate | 35 | 0.290 | 0.271 | +0.019 | [+0.013, +0.026] | 74% |
+| edna_18S | randfold | 35 | 0.279 | 0.258 | +0.021 | [+0.015, +0.027] | 77% |
+| edna_18S | siteout | 35 | 0.235 | 0.204 | +0.031 | [+0.017, +0.041] | 77% |
+| edna_18S | blockout | 35 | 0.221 | 0.200 | +0.021 | [+0.015, +0.027] | 77% |
+| fish | rotate | 11 | 0.034 | 0.037 | -0.003 | [-0.008, +0.002] | 45% |
+| sfer | rotate | 32 | 0.242 | 0.238 | +0.004 | [-0.003, +0.011] | 56% |
+| sfer | randfold | 32 | 0.240 | 0.236 | +0.004 | [-0.005, +0.011] | 56% |
+| sfer | siteout | 32 | 0.117 | 0.140 | -0.022 | [-0.047, -0.001] | 34% |
+| sfer | blockout | 32 | 0.188 | 0.191 | -0.003 | [-0.022, +0.015] | 50% |
+| sfer:chl | rotate | 8 | 0.709 | 0.695 | +0.014 | [-0.005, +0.031] | 62% |
+| sfer:chl | randfold | 8 | 0.708 | 0.696 | +0.012 | [-0.008, +0.029] | 62% |
+| sfer:chl | siteout | 8 | 0.690 | 0.676 | +0.014 | [-0.008, +0.034] | 62% |
+| sfer:chl | blockout | 8 | 0.684 | 0.675 | +0.010 | [-0.009, +0.027] | 62% |
+| sfer:si | rotate | 8 | 0.373 | 0.364 | +0.009 | [-0.007, +0.022] | 62% |
+| sfer:si | randfold | 8 | 0.371 | 0.357 | +0.013 | [-0.000, +0.025] | 88% |
+| sfer:si | siteout | 8 | 0.260 | 0.281 | -0.022 | [-0.049, +0.005] | 25% |
+| sfer:si | blockout | 8 | 0.305 | 0.293 | +0.012 | [-0.022, +0.047] | 75% |
+| sfer:po4 | rotate | 8 | -0.041 | -0.035 | -0.006 | [-0.017, +0.005] | 38% |
+| sfer:po4 | randfold | 8 | -0.043 | -0.031 | -0.012 | [-0.029, +0.000] | 12% |
+| sfer:po4 | siteout | 8 | -0.326 | -0.231 | -0.095 | [-0.183, -0.025] | 12% |
+| sfer:po4 | blockout | 8 | -0.106 | -0.090 | -0.016 | [-0.031, -0.003] | 25% |
+| sfer:no3 | rotate | 8 | -0.071 | -0.071 | -0.001 | [-0.005, +0.004] | 62% |
+| sfer:no3 | randfold | 8 | -0.076 | -0.077 | +0.001 | [-0.009, +0.010] | 62% |
+| sfer:no3 | siteout | 8 | -0.153 | -0.166 | +0.013 | [-0.039, +0.070] | 38% |
+| sfer:no3 | blockout | 8 | -0.132 | -0.114 | -0.018 | [-0.053, +0.015] | 38% |
+
+**A - location-and-season baseline (`site_season`):**
+
+| Set | Split | Cells | v3_A_s1/e1 | site_season | Difference | 95 % (years) | Share a > b |
+|---|---|---|---|---|---|---|---|
+| edna | rotate | 70 | 0.327 | 0.337 | -0.010 | [-0.038, +0.010] | 47% |
+| edna | randfold | 70 | 0.318 | 0.315 | +0.003 | [-0.022, +0.022] | 50% |
+| edna | siteout | 70 | 0.252 | -0.032 | +0.285 | [+0.267, +0.302] | 100% |
+| edna | blockout | 70 | 0.243 | -0.059 | +0.302 | [+0.284, +0.318] | 100% |
+| fish | rotate | 11 | 0.037 | -0.014 | +0.051 | [+0.022, +0.081] | 91% |
+| sfer | rotate | 32 | 0.238 | 0.190 | +0.048 | [+0.029, +0.065] | 59% |
+| sfer | randfold | 32 | 0.236 | 0.169 | +0.068 | [+0.049, +0.083] | 72% |
+| sfer | siteout | 32 | 0.140 | -0.091 | +0.231 | [+0.154, +0.298] | 72% |
+| sfer | blockout | 32 | 0.191 | -0.151 | +0.342 | [+0.304, +0.378] | 91% |
+| sfer:chl | rotate | 8 | 0.695 | 0.484 | +0.211 | [+0.167, +0.263] | 100% |
+| sfer:chl | randfold | 8 | 0.696 | 0.458 | +0.238 | [+0.187, +0.289] | 100% |
+| sfer:chl | siteout | 8 | 0.676 | -0.046 | +0.722 | [+0.665, +0.786] | 100% |
+| sfer:chl | blockout | 8 | 0.675 | -0.153 | +0.828 | [+0.763, +0.900] | 100% |
+| sfer:si | rotate | 8 | 0.364 | 0.336 | +0.028 | [-0.013, +0.067] | 62% |
+| sfer:si | randfold | 8 | 0.357 | 0.315 | +0.043 | [+0.000, +0.079] | 88% |
+| sfer:si | siteout | 8 | 0.281 | -0.069 | +0.350 | [+0.271, +0.429] | 100% |
+| sfer:si | blockout | 8 | 0.293 | -0.166 | +0.459 | [+0.388, +0.531] | 100% |
+| sfer:po4 | rotate | 8 | -0.035 | -0.027 | -0.008 | [-0.046, +0.035] | 38% |
+| sfer:po4 | randfold | 8 | -0.031 | -0.041 | +0.010 | [-0.013, +0.036] | 62% |
+| sfer:po4 | siteout | 8 | -0.231 | -0.169 | -0.063 | [-0.173, +0.034] | 50% |
+| sfer:po4 | blockout | 8 | -0.090 | -0.196 | +0.106 | [+0.045, +0.178] | 100% |
+| sfer:no3 | rotate | 8 | -0.071 | -0.034 | -0.037 | [-0.091, +0.013] | 38% |
+| sfer:no3 | randfold | 8 | -0.077 | -0.058 | -0.019 | [-0.065, +0.026] | 38% |
+| sfer:no3 | siteout | 8 | -0.166 | -0.080 | -0.087 | [-0.251, +0.076] | 38% |
+| sfer:no3 | blockout | 8 | -0.114 | -0.087 | -0.027 | [-0.154, +0.102] | 62% |
+
+N1 - site_season: eDNA siteout +0.292 [+0.271, +0.308], blockout +0.306 [+0.288, +0.320], rotate -0.009
+[-0.044, +0.017]; SFER blockout +0.340 [+0.305, +0.375]. Physics alone (`physics/all`) - site_season:
+eDNA siteout +0.176 [+0.155, +0.205], blockout +0.146 [+0.131, +0.168]; physics alone eDNA siteout R^2 0.143
+vs A 0.252.
+
+Reading:
+- **N1 adds almost nothing to E1 for eDNA**: +0.007 [+0.003, +0.012] on held-out stations, +0.004 [+0.002,
+  +0.005] on held-out blocks, N1 ahead in 59 % / 54 % of cells; 0.000 on random folds and held-out years.
+  The intervals exclude 0 but the size is about a tenth of the physics control, and the A seed spread is
+  not known yet (stage 1: D5 vs D7 differed by 0.001). Fish CRCP slightly worse (-0.017 [-0.027, -0.007]).
+- **N1 does not make measured SFER nutrients predictable**: PO4 and NO3 R^2 stay below 0 for A, N1, the
+  physics control and site_season on every split. The head fits PISCES in training (MSE 0.10-0.25) but
+  E1 + ridge does not carry that to the measured values. The residual-phosphate test (L5c) and the
+  PISCES-vs-measured coastal check say whether PISCES itself tracks them.
+- **Physics added downstream helps eDNA 4-5x more than N1**: +0.020 to +0.032 on every split, in 77-80 % of
+  cells, both markers. It does not help SFER (siteout -0.022 [-0.047, -0.001], PO4 siteout -0.095).
+  So P has a concrete bar: it must beat A + physics/all on eDNA, not just A.
+- **Against the location-and-season baseline**: A and N1 beat it by ~+0.29 to +0.30 on new stations and
+  blocks (100 % of cells) and tie with it on held-out years and random folds, where the baseline knows
+  the station (as in the stage-1 pressure tests). Fish: A +0.051 [+0.022, +0.081].
+- The higher effective rank of N1 (185 vs 126) did not turn into better probes.
+- Not computed yet: the >= 75 % of held-out cruises criterion (needs a per-cruise breakdown; builds next).
