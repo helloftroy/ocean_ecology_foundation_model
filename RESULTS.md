@@ -48,7 +48,9 @@ Every new result goes here in the same commit as the code or job it comes from.
    eDNA on held-out stations +0.007 [+0.003, +0.012], blocks +0.004; measured SFER PO4 / NO3 stay
    unpredictable (R^2 < 0) with or without it. Physics added downstream to A gives eDNA +0.020 to +0.032 on
    every split, the bar P has to clear. A and N1 beat the location-and-season baseline by ~0.29-0.30 on
-   new stations and blocks (eval stage2_n1).
+   new stations and blocks (eval stage2_n1). Residual-phosphate test (2026-12-09): PISCES phosphate adds
+   <= 0.006 on top of A's or N1's E1 and the gain is not smaller for N1, so no sign the head put nutrient
+   information into E1 (and little was missing).
 11. (2026-12-08) PISCES does not track measured SFER PO4 / NO3 anywhere on the shelf (Spearman 0.03 / -0.16;
    measured values mostly at detection), which explains why N cannot help them. On Bio-GO-SHIP the
    Florida-trained E1 is far below Granite (all KOs 5.2 vs 14.4) and near raw reflectance: out of domain and
@@ -802,7 +804,7 @@ evaluation yet; training records only (last 8 log records, steps 29,860-30,000, 
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | v3_A_s1 | 117953 | 34.9 | 30.6 | 22.8 % | 26.7 | 40.2 M | - | 0.39-0.69 | 0.80-1.52 | 0.13-1.45 | 0.16-0.26 | 0.22-0.54 | - | 122.9 |
 | v3_N1 | 118785 | 44.1 | 24.2 | 7.3 % | 26.7 | 40.2 M + head | 0.1 x 1.4695 = 0.1470 | 0.39-0.64 | 0.78-1.46 | 0.13-1.30 | 0.16-0.24 | 0.21-0.51 | 0.099-0.253 | 197.1 |
-| v3_N3 | 118786 | running | 23.9 | 11 % | 26.5 | 40.2 M + head | 0.3 x 1.4497 = 0.4349 | (step 4,360: 0.48-1.08) | | | | | (0.44-0.46) | |
+| v3_N3 | 118786 | 45.1 | 23.7 | 15.1 % | 26.7 | 40.2 M + head | 0.3 x 1.4497 = 0.4349 | 0.39-0.63 | 0.78-1.49 | 0.13-1.07 | 0.16-0.26 | 0.21-0.52 | 0.061-0.221 | 221.9 |
 | P+N benchmark | 118167 | 290 steps | 26.3 | 33 % | 27.3 | 46.7 M | 0.1 x 2.1859 = 0.2186 | | | | | | | |
 
 Calibration (first 200 steps at nutrient weight 0, 800 micro-batches): N1 reconstruction 3.3173, nutrient
@@ -819,6 +821,9 @@ Reading (training losses only, not an evaluation):
 - With physics on, the starting nutrient loss was 1.51 instead of 2.26-2.31 (benchmark, 200 steps): physics
   inputs already carry PISCES-relevant information, as expected for a physics-driven model. Not yet a result.
 - N runs train slower (24.2 vs 30.6 seq/s; 44 h vs 35 h).
+- N3 (weight 0.4349, three times N1's) also leaves reconstruction unchanged (last 8: 0.39-0.63) and raises
+  E1's effective rank further: 122.9 (A) -> 197.1 (N1) -> 221.9 (N3). Its nutrient loss is lower than N1's
+  (0.061-0.221 vs 0.099-0.253), i.e. a closer fit to PISCES. Evaluation pending (L5d).
 
 ### First evaluation: v3_A_s1 vs v3_N1 (job 118954, eval stage2_n1, 2026-12-08)
 
@@ -960,6 +965,53 @@ Reading:
   the station (as in the stage-1 pressure tests). Fish: A +0.051 [+0.022, +0.081].
 - The higher effective rank of N1 (185 vs 126) did not turn into better probes.
 - Not computed yet: the >= 75 % of held-out cruises criterion (needs a per-cruise breakdown; builds next).
+
+### Residual-phosphate test (L5c, job 119154, eval stage2_n1_resid, 2026-12-09)
+Question: does adding PISCES phosphate (at the sample, `pisces/po4`) to a run's E1 still improve the probes?
+If the nutrient head had put phosphate information into E1, the gain should be smaller for N1 than for A.
+8,406 samples with PISCES (of 10,725); same embeddings as stage2_n1. Values: per cell median test R^2
+(eDNA with sequencing covariates); 95 % intervals resample whole test years.
+
+**All windows (causal, retro, retro1, retro3), `scripts/residual_phosphate.py --runs v3_A_s1 v3_N1`:**
+
+| Split | Set | Gain for A | Gain for N1 | Gain N1 - gain A (share of cells smaller) |
+|---|---|---|---|---|
+| rotate | eDNA (140 cells) | +0.0003 [-0.0037, +0.0040] (> 0 in 62 %) | +0.0011 [-0.0002, +0.0027] (63 %) | +0.0008 [-0.0024, +0.0046] (54 %) |
+| rotate | fish CRCP (16) | -0.0013 [-0.0032, -0.0001] (44 %) | -0.0005 [-0.0057, +0.0038] (75 %) | +0.0009 [-0.0025, +0.0043] (44 %) |
+| rotate | fish MaxN (14) | +0.0000 [-0.0011, +0.0007] (86 %) | +0.0013 [+0.0003, +0.0028] (86 %) | +0.0013 [+0.0002, +0.0027] (29 %) |
+| rotate | SFER (128) | +0.0004 [-0.0011, +0.0019] (50 %) | +0.0005 [-0.0003, +0.0014] (51 %) | +0.0000 [-0.0013, +0.0012] (52 %) |
+| siteout | eDNA (140) | +0.0049 [+0.0025, +0.0073] (64 %) | +0.0044 [+0.0017, +0.0072] (80 %) | -0.0005 [-0.0020, +0.0008] (45 %) |
+| siteout | SFER (128) | -0.0066 [-0.0170, +0.0012] (52 %) | -0.0003 [-0.0037, +0.0027] (51 %) | +0.0063 [+0.0003, +0.0138] (49 %) |
+| blockout | eDNA (140) | +0.0035 [+0.0012, +0.0059] (66 %) | +0.0050 [+0.0022, +0.0076] (74 %) | +0.0014 [-0.0003, +0.0031] (54 %) |
+| blockout | SFER (128) | -0.0019 [-0.0058, +0.0015] (55 %) | -0.0043 [-0.0093, +0.0004] (45 %) | -0.0024 [-0.0079, +0.0022] (59 %) |
+
+**Causal window only (`scripts/stage2_compare.py`), E1 + PISCES PO4 minus E1:**
+
+| Set | Split | A: E1 | A: + PO4 | A gain | N1: E1 | N1: + PO4 | N1 gain |
+|---|---|---|---|---|---|---|---|
+| eDNA (70 cells) | rotate | 0.334 | 0.336 | +0.002 [+0.000, +0.004] | 0.339 | 0.341 | +0.002 [-0.002, +0.006] |
+| eDNA | randfold | 0.324 | 0.328 | +0.004 [+0.001, +0.009] | 0.333 | 0.335 | +0.002 [-0.002, +0.006] |
+| eDNA | siteout | 0.245 | 0.251 | +0.006 [+0.001, +0.011] | 0.259 | 0.264 | +0.004 [+0.001, +0.009] |
+| eDNA | blockout | 0.223 | 0.226 | +0.004 [-0.001, +0.011] | 0.223 | 0.227 | +0.004 [+0.001, +0.007] |
+| SFER (32) | rotate | 0.162 | 0.162 | +0.000 [-0.003, +0.002] | 0.171 | 0.171 | +0.000 [-0.001, +0.001] |
+| SFER | siteout | 0.058 | 0.060 | +0.002 [-0.007, +0.011] | 0.032 | 0.033 | +0.001 [-0.008, +0.009] |
+| SFER | blockout | 0.083 | 0.078 | -0.005 [-0.017, +0.005] | 0.078 | 0.072 | -0.006 [-0.018, +0.002] |
+| SFER PO4 (8) | siteout | -0.399 | -0.394 | +0.005 [-0.011, +0.023] | -0.482 | -0.483 | -0.001 [-0.018, +0.011] |
+| SFER NO3 (8) | siteout | -0.165 | -0.167 | -0.002 [-0.012, +0.008] | -0.212 | -0.211 | +0.002 [-0.005, +0.011] |
+
+PISCES PO4 alone vs the location-and-season baseline (causal): eDNA rotate -0.014 vs 0.317, siteout
+-0.041 vs -0.048; measured SFER PO4 siteout -0.180 vs -0.261, blockout -0.197 vs -0.259 (both below 0).
+
+Reading:
+- **The test cannot separate A and N1: PISCES phosphate adds almost nothing on top of either E1.** The largest
+  gain is +0.006 R^2 (eDNA, held-out stations, A). N1's gain is not smaller than A's on any split (every
+  interval of the difference includes 0 or favours N1 by <= 0.006).
+- So there is no sign that N1 put phosphate information into E1, but there was also almost none left to put:
+  A's E1 already carries what PISCES phosphate offers these targets, or PISCES phosphate carries little
+  (consistent with the coastal check: PISCES does not track measured SFER phosphate on the shelf).
+- Measured SFER phosphate stays unpredictable (R^2 < 0) with E1, E1 + PISCES PO4, and PISCES PO4 alone.
+- With N1's small eDNA gains (+0.007 / +0.004), the readouts so far give N little to stand on. N3 (L5d)
+  and the A seed spread decide it.
 
 ### Coastal check (a): PISCES vs measured SFER nutrients by bottom depth (2026-12-08)
 

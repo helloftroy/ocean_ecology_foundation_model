@@ -699,6 +699,21 @@ sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --dependenc
 Paste back: `tail -150 logs/oefm_eval_<L5b id>.out`, `tail -80 logs/oefm_eval_<L5c id>.out`, and bring
 back `data/runs/eval_stage2_n1/*.csv` and `data/runs/eval_stage2_n1_resid/*.csv`.
 
+L5c ✅ (119154): no sign N1 put phosphate into E1, and PISCES phosphate adds <= 0.006 on top of either E1
+(RESULTS.md "Residual-phosphate test").
+
+L5d (one 1g.10gb slice, beside training; 2026-12-09): N3 with A and N1 re-embedded in the same job (one
+consistent set of embeddings; ~15-20 h), then the residual test on the same embeddings (CPU):
+```bash
+git pull
+jid=$(sbatch --parsable --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="v3_A_s1 v3_N1 v3_N3",TAG=stage2_n3,EXTRA="--batch 4 --windows causal retro retro1 retro3 seasonal --steps embed probes robust --robust rotate bootstrap spatial --extra-features data/eval_external/physics_v3.npz --concat v3_A_s1/e1+physics/all" cluster/evaluate.sbatch)
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --dependency=afterok:$jid \
+  --export=ALL,RUNS="v3_A_s1 v3_N1 v3_N3",TAG=stage2_n3_resid,EXTRA="--embeddings-from stage2_n3 --windows causal retro retro1 retro3 --steps robust --robust rotate spatial --extra-features data/eval_external/pisces_v3.npz --concat v3_A_s1/e1+pisces/po4 v3_N1/e1+pisces/po4 v3_N3/e1+pisces/po4" cluster/evaluate.sbatch
+```
+Bring back `data/runs/eval_stage2_n3/*.csv` and `data/runs/eval_stage2_n3_resid/robust_*.csv` to
+`multimodal_seusmbol/eval_results/stage2_n3/` and `.../stage2_n3_resid/`; no logs needed unless one fails.
+
 *L2. A on v3, two seeds (ready 2026-12-03; GPU; ~28 h each, in parallel if the GPU cap allows, else one after the other):*
 ```bash
 sbatch --account=191001-366746 --export=ALL,ARM=A,NAME=v3_A_s1,OVERRIDES="data.tile_store=v3",CHAIN=1 cluster/train.sbatch
@@ -2076,6 +2091,8 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-09 | 119154 | L5c residual-phosphate test ✅ (stage2_n1_resid; 8,406 samples with PISCES): adding PISCES PO4 to E1 gains <= 0.006 R^2 for A and N1 alike (eDNA siteout A +0.0049, N1 +0.0044, difference -0.0005 [-0.0020, +0.0008]; blockout +0.0035 / +0.0050); no sign N1 put phosphate into E1, little was missing. RESULTS.md "Residual-phosphate test" |
+| 2026-12-09 | 118786 | train v3_N3 ✅ 30,000 steps in 45.1 h (ended 23:51 CST Dec 8; follow-on 118862 cancelled itself): 23.7 seq/s, loader wait 15.1 %, 26.7 GB; last 8 recon 0.39-0.63 (OLCI 0.78-1.49, PACE 0.13-1.07, MODIS 0.16-0.26, VIIRS 0.21-0.52), nut 0.061-0.221 at weight 0.4349; effective rank E1 221.9. v3_A_s2 started next (ahead of P). Next: L5d (evaluate N3) |
 | 2026-12-09 | 119157 | J4 rescore v3_n1 with the R71 bundle: Granite check 16.86 / 51.87 / 13.18 / 13.01 / 15.57 / 10.68 / 20.01 (= R71); paired and pace written (pace still degenerate, ~ -1e30); extended ❌ ValueError NaN in SplineTransformer: 2 HiSeq I09N-2016 samples (I9N2016_014, _015) have no read pairs. Fixed (left out; the bundle has them in no tile); Granite expected values now follow the bundle version. j5_A_s1 submitted (J5a / J5b). J5 choices written to the decision log |
 | 2026-12-08 | – | J5 built (your decision: now, optical only): config/j5_florida_biogoship.yaml (scripts/make_j5_config.py), regions with a training domain, geographic blocks per domain (Florida blocks unchanged), domain_share 0.5 / 0.5, runs record their normalisation statistics and evaluation embeds each run with its own. Next J5a (sequences, normstats), J5b (train j5_A_s1) |
 | 2026-12-08 | – | Decision (user): N open until N3 / P / A seed 2 / residual test / J4 rescore are in; no further N and no PN before reassessing; next environmental inputs = more physics (temperature, currents / waves, depth), temperature in every model. Decision log "Stage 2 on A" |
