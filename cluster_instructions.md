@@ -532,6 +532,7 @@ git pull
 sbatch --account=191001-366746 --gres=none --export=ALL,TAG=v3_n1,STEPS="extended report" cluster/biogoship_bench.sbatch
 ```
 Copy `data_biogoship/runs/eval_v3_n1/biogoship_*.csv` to `multimodal_seusmbol/eval_results/biogoship_v3_n1_r71/`.
+Done 2026-12-09 (R71 results in RESULTS.md "Bio-GO-SHIP benchmark on the R71 bundle"; headline 11 updated).
 Rerun with N3 / P / PN / A seed 2 added (new TAG) when they exist.
 
 *J5. Arm A trained on Florida + the Bio-GO-SHIP corridors (built 2026-12-08; your decision: now, not
@@ -2095,6 +2096,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-09 | J4 extended rerun (job no. not given) | ✅ extended + report on the R71 bundle (1,628 causal / 1,595 retro tiles); CSVs in eval_results/biogoship_v3_n1_r71/. Paired, causal: all KOs A 5.13, N1 5.19, raw 5.19, Granite (same 1,162 tiles) 13.99; C A 11.63 (pre-R71 23.27: halved, now below raw 15.26), N1 24.50, Granite 44.16; N1 lowers A 3.41 -> 1.68, Dp 3.26 -> 0.96. Extended causal all KOs A 7.71, N1 6.32, raw 3.58. Gap to Granite unchanged; N1's C advantage real and larger (+12.9). Headline 11 updated |
 | 2026-12-09 | 119160 | J5a ✅ sequences + normstats for j5_florida_biogoship (09:02-09:09 CST Dec 9 for normstats). normstats rrs 2,996 obs, 183 bands, s(443) 1.20e-4 (Florida 1.32e-4); surface 3,000 obs, 122 bands, s(443) 1.24e-3 (Florida 1.33e-3); PACE ridge 348,018 spectra, 36 heritage bands, alpha 1e-4, hold-out variance explained 0.949 (Florida 0.971: open-ocean PACE spectra less predictable from heritage bands, or more varied) -> train_stats/j5_florida_biogoship/. Sequences (retro, all): train 5,974,806 anchors on 6,686 tiles (PACE 526,275), i.e. Florida 858,365 on 161 tiles (as v3_A_s1) + corridors ~5,116,441 on ~6,525 tiles (natural Florida share 14.4 %); per year 2018-2025 402,205 / 146,033 / 396,906 / 355,133 / 406,497 / 667,206 / 2,253,091 / 1,347,735 (2024-25 = the seasonal windows). val 116,187 (998 tiles), test_temporal 242,685 (1,024), test_geo 1,877,397 (2,194). With 50 / 50 sampling over 30,000 x 128 = 3.84 M sequences: each Florida anchor is drawn ~2.2 times (v3_A_s1 ~4.5), each corridor anchor ~0.38 times. The sequence summary has no per-domain column (domain counts are printed in the training log) |
 | 2026-12-09 | – | Decision (user): N dropped (no N repeats, no PN; PISCES not trusted as a model input/target); seed repeats only for finished products, so v3_A_s2 can be cancelled if still pending. Jobs: 118787 = v3_A_s2 (running since 23:51 CST Dec 8; cancelled by you per this decision), 118884 = v3_P (pending, next), 119161 = J5b j5_A_s1 (pending, after P) |
 | 2026-12-09 | 119154 | L5c residual-phosphate test ✅ (stage2_n1_resid; 8,406 samples with PISCES): adding PISCES PO4 to E1 gains <= 0.006 R^2 for A and N1 alike (eDNA siteout A +0.0049, N1 +0.0044, difference -0.0005 [-0.0020, +0.0008]; blockout +0.0035 / +0.0050); no sign N1 put phosphate into E1, little was missing. RESULTS.md "Residual-phosphate test" |

@@ -52,9 +52,11 @@ Every new result goes here in the same commit as the code or job it comes from.
    <= 0.006 on top of A's or N1's E1 and the gain is not smaller for N1, so no sign the head put nutrient
    information into E1 (and little was missing).
 11. (2026-12-08) PISCES does not track measured SFER PO4 / NO3 anywhere on the shelf (Spearman 0.03 / -0.16;
-   measured values mostly at detection), which explains why N cannot help them. On Bio-GO-SHIP the
-   Florida-trained E1 is far below Granite (all KOs 5.2 vs 14.4) and near raw reflectance: out of domain and
-   without temperature (pre-R71 bundle; rerun pending).
+   measured values mostly at detection), which explains why N cannot help them. On Bio-GO-SHIP (R71 bundle,
+   2026-12-09) the Florida-trained E1 is far below Granite (all KOs A 5.13 vs Granite 13.99 on the same tiles;
+   C 11.63 vs 44.16) and at the level of raw reflectance (5.19; C 15.26): out of domain and without
+   temperature. N1 leaves all KOs unchanged (5.19) but raises C to 24.50 and lowers the prokaryote targets;
+   the new depth covariate halved A's C (23.27 pre-R71), so N1's C advantage grew (+12.9).
 
 ## Stage 1 results (job 116376, 2026-11-22): arm A (masked reconstruction) leads on every measure
 Frozen final weights (step 30,000) of all three arms. CSVs on the laptop in
@@ -1048,7 +1050,94 @@ Reading:
 - Consistent with your note (modeled ~ measured offshore, poor at the coast); the offshore half needs an
   offshore dataset (Bio-GO-SHIP, or GO-SHIP bottle nutrients) to check.
 
-### Bio-GO-SHIP benchmark, v3_A_s1 and v3_N1 (jobs bgs embed + bench, eval v3_n1, 2026-12-08)
+### Bio-GO-SHIP benchmark on the R71 bundle, v3_A_s1 and v3_N1 (rescore 119157 + extended rerun, eval v3_n1, 2026-12-09)
+
+Current bundle (R71: depth covariate log10 read pairs sequenced). Granite check reproduced the R71 values
+exactly: all KOs 16.86, C 51.87, D 13.18, A 13.01, Dp 15.57, B 10.68, De 20.01. Same embeddings as the pre-R71
+run below; only the scoring bundle changed. CSVs: `eval_results/biogoship_v3_n1_r71/`.
+
+% of non-technical variance explained (leave-one-cruise-out ridge); paired = benchmark tiles with features
+(causal 1,162, retro 1,160 of 1,215); pcs0 = all standardised dimensions instead of the first 32 PCs.
+
+| Features | Tiles | clr_all | C | D | A | Dp | B | De |
+|---|---|---|---|---|---|---|---|---|
+| granite_check | 1215 | 16.86 | 51.87 | 13.18 | 13.01 | 15.57 | 10.68 | 20.01 |
+| granite_on_causal | 1162 | 13.99 | 44.16 | 11.63 | 10.70 | 13.17 | 9.55 | 18.08 |
+| raw_causal | 1162 | 5.19 | 15.26 | 6.05 | 2.83 | 4.57 | 3.86 | 8.79 |
+| v3_A_s1_e1_causal | 1162 | 5.13 | 11.63 | 4.19 | 3.41 | 3.26 | 4.05 | 11.09 |
+| v3_A_s1_e1_causal_pcs0 | 1162 | 6.40 | 16.96 | 5.36 | 3.51 | 3.47 | 5.28 | 12.64 |
+| v3_A_s1_e3_causal | 1162 | 5.14 | 12.99 | 4.40 | 3.22 | 3.14 | 4.01 | 10.94 |
+| v3_N1_e1_causal | 1162 | 5.19 | 24.50 | 3.67 | 1.68 | 0.96 | 4.15 | 10.96 |
+| v3_N1_e1_causal_pcs0 | 1162 | 6.32 | 25.69 | 5.10 | 2.80 | 2.24 | 5.20 | 11.97 |
+| v3_N1_e3_causal | 1162 | 5.44 | 22.40 | 4.23 | 2.25 | 1.79 | 4.22 | 11.45 |
+| granite_on_retro | 1160 | 14.51 | 45.19 | 11.90 | 11.20 | 13.80 | 9.68 | 18.16 |
+| raw_retro | 1160 | 3.53 | 12.00 | 4.46 | 1.61 | 2.90 | 2.71 | 6.34 |
+| v3_A_s1_e1_retro | 1160 | 7.06 | 21.94 | 6.01 | 4.01 | 4.43 | 4.86 | 11.81 |
+| v3_A_s1_e1_retro_pcs0 | 1160 | 7.68 | 23.59 | 6.99 | 3.98 | 4.65 | 6.06 | 13.57 |
+| v3_N1_e1_retro | 1160 | 4.58 | 27.50 | 2.75 | 0.29 | -0.81 | 4.48 | 12.10 |
+| v3_N1_e1_retro_pcs0 | 1160 | 6.27 | 29.36 | 4.93 | 2.11 | 1.51 | 5.49 | 13.66 |
+
+% of reproducible non-technical variance (clr_all / C) and median per-column R^2 x100 (clr_all):
+
+| Features | clr_all | C | median col R^2 |
+|---|---|---|---|
+| granite_check | 23.92 | 55.93 | 10.54 |
+| granite_on_causal | 20.16 | 48.16 | 9.36 |
+| raw_causal | 7.48 | 16.65 | 4.48 |
+| v3_A_s1_e1_causal | 7.39 | 12.68 | 2.28 |
+| v3_A_s1_e1_causal_pcs0 | 9.22 | 18.50 | 4.27 |
+| v3_A_s1_e3_causal | 7.40 | 14.17 | 2.94 |
+| v3_N1_e1_causal | 7.48 | 26.72 | 3.03 |
+| v3_N1_e1_causal_pcs0 | 9.11 | 28.02 | 4.06 |
+| v3_N1_e3_causal | 7.84 | 24.43 | 3.51 |
+| granite_on_retro | 20.80 | 49.18 | 9.37 |
+| raw_retro | 5.06 | 13.06 | 2.69 |
+| v3_A_s1_e1_retro | 10.13 | 23.87 | 4.55 |
+| v3_A_s1_e1_retro_pcs0 | 11.02 | 25.68 | 6.46 |
+| v3_N1_e1_retro | 6.57 | 29.93 | 2.49 |
+| v3_N1_e1_retro_pcs0 | 9.00 | 31.95 | 4.47 |
+
+Technical share and raw explained share of C, causal (pre-R71 -> R71): technical 0.2061 -> 0.1602; explained
+Granite 0.3653 -> 0.3708, raw 0.1629 -> 0.1282, A e1 0.1848 -> 0.0976, N1 e1 0.2428 -> 0.2058. All KOs:
+technical 0.0994 -> 0.0903; explained A 0.0464 -> 0.0467, N1 0.0457 -> 0.0472, Granite 0.1299 -> 0.1273.
+
+Extended set (all samples grouped by cruise, 1.2 km cell, day and platform; causal 1,628, retro 1,595 tiles,
+2 fewer than pre-R71: the HiSeq I9N2016_014 / _015 samples without read pairs are left out; no Granite):
+
+| Features | Tiles | clr_all | C | D | A | Dp | B | De |
+|---|---|---|---|---|---|---|---|---|
+| raw_causal | 1628 | 3.58 | 13.34 | 4.53 | 2.58 | 3.55 | 2.24 | 4.32 |
+| v3_A_s1_e1_causal | 1628 | 7.71 | 21.72 | 6.20 | 5.12 | 5.48 | 5.85 | 13.39 |
+| v3_A_s1_e3_causal | 1628 | 7.34 | 19.06 | 6.11 | 4.78 | 5.13 | 5.92 | 13.61 |
+| v3_N1_e1_causal | 1628 | 6.32 | 23.47 | 4.97 | 3.25 | 3.00 | 5.35 | 12.22 |
+| v3_N1_e3_causal | 1628 | 6.17 | 18.94 | 5.45 | 3.43 | 3.48 | 5.15 | 12.14 |
+| raw_retro | 1595 | 3.84 | 15.58 | 4.43 | 2.02 | 2.83 | 2.38 | 5.54 |
+| v3_A_s1_e1_retro | 1595 | 9.15 | 26.76 | 7.34 | 5.68 | 6.36 | 6.80 | 15.07 |
+| v3_N1_e1_retro | 1595 | 5.40 | 27.67 | 3.62 | 1.09 | 0.37 | 5.14 | 12.67 |
+
+PACE subset: still degenerate (~ -1e30, same cause as below); not readable.
+
+Reading (R71; these replace the pre-R71 numbers):
+- **The gap to Granite stands**: all KOs A 5.13, N1 5.19 vs Granite 13.99 on the same 1,162 tiles, and E1 is
+  at the level of raw reflectance (5.19). All-KO scores barely moved with the bundle (A 5.15 -> 5.13).
+- **A's C skill halved with the new depth covariate**: C 23.27 -> 11.63 (pcs0 26.68 -> 16.96), now *below* raw
+  reflectance (15.26). Granite's C did not fall (explained 0.365 -> 0.371 of total variance), so the change is
+  specific to E1: about half of A's apparent C skill pre-R71 rode on the KO-assigned-reads covariate (which
+  tracks the eukaryote fraction) rather than on real signal.
+- **N1's C advantage is real and larger on R71**: C N1 24.50 vs A 11.63 (+12.9; pre-R71 +7.3); pcs0 25.69 vs
+  16.96; retro 27.50 vs 21.94; extended causal 23.47 vs 21.72 (smaller there). N1 still lowers the prokaryote
+  targets (A 3.41 -> 1.68, Dp 3.26 -> 0.96) and leaves all KOs unchanged (5.13 vs 5.19), so it reshuffles what
+  E1 encodes (eukaryote : prokaryote balance up, prokaryote functions down) rather than adding information.
+  This matches your Bio-GO-SHIP experience with nutrients. N stays dropped (decision 2026-12-09); the C gain is
+  noted in case a nutrient-like target comes back in another form (e.g. physics that drives the same
+  eukaryote : prokaryote gradient).
+- Retro windows help A (all KOs 7.06 vs 5.13 causal) but not N1 (4.58), as pre-R71.
+- On the extended set (more samples, no Granite) A leads N1 on all KOs (7.71 vs 6.32 causal, 9.15 vs 5.40 retro)
+  and both are ~2x raw (3.58).
+- Baseline for the J5 comparison (florida -> biogoship): v3_A_s1 e1 causal all KOs 5.13, C 11.63; Granite 13.99,
+  44.16.
+
+### Bio-GO-SHIP benchmark, v3_A_s1 and v3_N1, pre-R71 bundle (superseded by the R71 section above; jobs bgs embed + bench, eval v3_n1, 2026-12-08)
 
 **Caveat: run with the pre-R71 bundle on the cluster** (depth covariate log10 KO-assigned reads; the Granite
 check reproduced that bundle's values exactly: all KOs 17.60, C 53.80, D 13.96, A 13.71, Dp 16.36, B 10.33,
