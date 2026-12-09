@@ -524,6 +524,14 @@ cd data_biogoship/processed/regional/eval && mv benchmark_export benchmark_expor
 git pull
 sbatch --account=191001-366746 --gres=none --export=ALL,TAG=v3_n1 cluster/biogoship_bench.sbatch
 ```
+Rescore 119157 (R71 bundle): Granite check reproduced 16.86 / 51.87 / 13.18 / 13.01 / 15.57 / 10.68 / 20.01;
+paired and pace done; extended crashed on 2 HiSeq I09N-2016 samples without read pairs (fixed: left
+out, as in the bundle's own benchmark). Rerun the extended step and the report only:
+```bash
+git pull
+sbatch --account=191001-366746 --gres=none --export=ALL,TAG=v3_n1,STEPS="extended report" cluster/biogoship_bench.sbatch
+```
+Copy `data_biogoship/runs/eval_v3_n1/biogoship_*.csv` to `multimodal_seusmbol/eval_results/biogoship_v3_n1_r71/`.
 Rerun with N3 / P / PN / A seed 2 added (new TAG) when they exist.
 
 *J5. Arm A trained on Florida + the Bio-GO-SHIP corridors (built 2026-12-08; your decision: now, not
@@ -1214,6 +1222,22 @@ without re-downloading.
 ---
 
 ## Decision log
+
+### J5: Florida + Bio-GO-SHIP corridors, first run's choices (2026-12-08, may change)
+**Your decision:** train arm A on Florida + the corridors now (not after stage 2), optical only like
+v3_A_s1; see how this works first. Choices made for the first run (j5_A_s1), each open to change:
+- **Sampling 50 / 50 by domain** (`training.domain_share`; `scripts/make_j5_config.py --share-biogoship`).
+  Natural proportions would give the corridors ~98 % (12,251 vs 293 tiles).
+- **Geographic hold-out on the corridors too** (blocks drawn per domain; Florida's identical to v3_A_s1):
+  7,666 train / 2,534 geo_test / 2,051 buffer corridor tiles, i.e. 37 % of corridor imagery unused.
+  Benchmark samples: 1,188 on training tiles, 389 held out, 349 buffer. Kept for this run to separate
+  learning the open ocean from memorising places. **Your note: the full global training will use all
+  tiles and hold out none.**
+- **Training years 2018-2025 as for Florida**: the five pre-2018 cruises (389 samples) are seen only
+  through the 2024-2025 seasonal windows (a second seen / unseen contrast).
+- **No speed benchmark first**; the training log's loader wait is the check (v3_A_s1: 22.8 %).
+- **Physics on the corridors waits (your decision 2026-12-09):** a simpler physics set may come out of
+  the Florida P results; build the corridor physics cube after that.
 
 ### Stage 2 on A: P / N / PN (decided 2026-12-03, before any stage-2 result)
 **Your decisions.** Stage 2 builds on arm A (masked reconstruction). The design's stage-2 arms D / E / F are
@@ -2052,6 +2076,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-09 | 119157 | J4 rescore v3_n1 with the R71 bundle: Granite check 16.86 / 51.87 / 13.18 / 13.01 / 15.57 / 10.68 / 20.01 (= R71); paired and pace written (pace still degenerate, ~ -1e30); extended ❌ ValueError NaN in SplineTransformer: 2 HiSeq I09N-2016 samples (I9N2016_014, _015) have no read pairs. Fixed (left out; the bundle has them in no tile); Granite expected values now follow the bundle version. j5_A_s1 submitted (J5a / J5b). J5 choices written to the decision log |
 | 2026-12-08 | – | J5 built (your decision: now, optical only): config/j5_florida_biogoship.yaml (scripts/make_j5_config.py), regions with a training domain, geographic blocks per domain (Florida blocks unchanged), domain_share 0.5 / 0.5, runs record their normalisation statistics and evaluation embeds each run with its own. Next J5a (sequences, normstats), J5b (train j5_A_s1) |
 | 2026-12-08 | – | Decision (user): N open until N3 / P / A seed 2 / residual test / J4 rescore are in; no further N and no PN before reassessing; next environmental inputs = more physics (temperature, currents / waves, depth), temperature in every model. Decision log "Stage 2 on A" |
 | 2026-12-08 | bgs embed / bench v3_n1 | J4 on v3_A_s1, v3_N1 ✅ but with the pre-R71 bundle (Granite check 17.60 / 53.80 = old values): all KOs A 5.15, N1 5.07, Granite (same 1,162 tiles) 14.42, raw 5.10; C A 23.27, N1 30.58, Granite 46.02. PACE subset step degenerate (~ -1e30). Extended step now uses read pairs as the depth covariate. Coastal check: PISCES vs measured SFER Spearman PO4 0.03, NO3 -0.16 at every depth class. Next: replace the bundle and rescore |

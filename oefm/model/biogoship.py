@@ -44,7 +44,10 @@ import numpy as np
 TARGETS = ["clr_all", "C", "D", "A", "Dp", "B", "De"]
 FOCUS_CRUISES = ("I09N-2025", "I07N", "P02-2022", "GOMECC4")
 # instructions section 4: Granite main model, % of non-technical variance (reproduction check)
-GRANITE_EXPECTED = {"clr_all": 17.60, "C": 53.80, "D": 13.96, "A": 13.71, "Dp": 16.36, "B": 10.33, "De": 18.89}
+# Granite reproduction check per bundle: R71 (2026-11-24; depth covariate = read pairs sequenced) and the
+# bundles before it (depth = KO-assigned reads)
+GRANITE_EXPECTED = {"clr_all": 16.86, "C": 51.87, "D": 13.18, "A": 13.01, "Dp": 15.57, "B": 10.68, "De": 20.01}
+GRANITE_EXPECTED_PRE_R71 = {"clr_all": 17.60, "C": 53.80, "D": 13.96, "A": 13.71, "Dp": 16.36, "B": 10.33, "De": 18.89}
 
 
 def wanted(name: str, window: str, sets_other: tuple[str, ...]) -> bool:
@@ -134,9 +137,12 @@ def paired(cfg, out_dir: Path, windows, pcs: int = 32, sets_other=("e1",), log=p
     chk = be.run(bundle, be.load_features(bundle / "granite" / "tile_embeddings.npy", tiles), "granite_check",
                  TARGETS, 32, set(tiles.index))
     got = chk.set_index("target")["explained_of_nontechnical"].mul(100)
-    diff = {t: round(float(got[t]) - v, 2) for t, v in GRANITE_EXPECTED.items()}
-    log(f"granite reproduction (% of non-technical; expected {GRANITE_EXPECTED}): "
-        f"{got.round(2).to_dict()}; differences {diff} (B and De may differ by <= 0.03)")
+    r71 = "read_pairs" in samples.columns
+    exp = GRANITE_EXPECTED if r71 else GRANITE_EXPECTED_PRE_R71
+    diff = {t: round(float(got[t]) - v, 2) for t, v in exp.items()}
+    log(f"granite reproduction, {'R71' if r71 else 'pre-R71 (depth = KO-assigned reads; replace the bundle)'} bundle "
+        f"(% of non-technical; expected {exp}): {got.round(2).to_dict()}; differences {diff} "
+        f"(B and De may differ by <= 0.03)")
     chk["window"], chk["pcs"], chk["set"], chk["feature_set"] = "-", 32, "granite_check", "granite"
     res_all.append(chk)
     for window in windows:
@@ -228,6 +234,9 @@ def extended_tiles(cfg, bundle: Path):
     # before that have only ko_reads (KO-assigned reads, which partly track the eukaryote fraction)
     depth = "read_pairs" if "read_pairs" in s.columns else "ko_reads"
     s["log10_depth"] = np.log10(s[depth].astype(float))
+    # samples without a sequencing depth (R71: 2 HiSeq I09N-2016 samples lack read pairs; the bundle's own
+    # benchmark has them in no tile) cannot be corrected for depth: left out, as there
+    s = s[np.isfinite(s["log10_depth"])]
     g = s.groupby(["cruise", "slot", "day", "platform_level"], sort=True)
     rows, members = [], {}
     for i, ((cruise, sl, day, plat), d) in enumerate(g):

@@ -237,6 +237,15 @@ class TestBiogoshipHelpers(unittest.TestCase):
             tf = bg.tile_features(pts, {"a": [pts["sample_key"][0], pts["sample_key"][2]], "b": [pts["sample_key"][2]]}, feats)
             np.testing.assert_allclose(tf.loc["a"].to_numpy(), feats.loc[pts["key"][0]].to_numpy())   # NaN member skipped
             self.assertTrue(tf.loc["b"].isna().all())
+            # R71: a sample without read pairs has no depth covariate and is left out (job 119157 NaN)
+            s2 = s.copy()
+            s2["read_pairs"] = 1e7
+            s2.loc[3, "read_pairs"] = np.nan
+            s2.to_csv(d / "samples.csv", index=False)
+            tiles2, members2 = bg.extended_tiles(cfg, d)
+            self.assertEqual(sum(len(m) for m in members2.values()), len(s) - 1)
+            self.assertTrue(np.isfinite(tiles2["log10_depth"]).all())
+            self.assertNotIn(s2.loc[3, "sample_key"], {k for m in members2.values() for k in m})
 
     def test_ko_comparison(self):
         from oefm.model.biogoship import ko_comparison
