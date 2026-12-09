@@ -1046,7 +1046,10 @@ Extended set (all samples grouped by cruise, 1.2 km cell, day and platform; cate
 
 PACE subset (87 / 91 tiles, 2-3 cruises): the explained shares are ~ -1e28 to -1e31 for every set including
 Granite, i.e. the non-technical variance is ~ 0 after technical removal on so few tiles; this step is broken
-at this size and not readable.
+at this size and not readable. Cause: the leave-one-cruise-out fit has only 2-3 cruises, so each fold
+trains on 1-2 cruises and the technical and cruise-offset terms (the cruise_offsets column is also ~1e28)
+are extrapolated to a cruise they were never fitted on; the predictions blow up. A tile-level
+cross-validation within cruises, or more PACE-era cruises, would be needed to read PACE here.
 
 Reading:
 - **Out of its training domain, the Florida-trained encoder is far below Granite**: all KOs 5.2 (A) vs 14.4

@@ -1217,6 +1217,18 @@ renamed **P** (physics input), **N** (nutrient decoder), **PN** (both): "D" is t
 - **N is never scored against PISCES** (circular). Its readouts: measured SFER nutrients, eDNA, and the
   residual-phosphate test (does adding PISCES phosphate to E1 still improve the eDNA / SFER probes? It
   should help less if N worked): the cleanest readout of whether the decoder put nutrient information in E1.
+- **Your decision (2026-12-08), after N1 and the coastal check:** the N decision stays open until the
+  queued runs finish (N3, P, A seed 2, the residual-phosphate test, the J4 rescore). **No further N runs and
+  no PN until these findings are reassessed.** Evidence so far: PISCES does not track measured SFER PO4 / NO3
+  at any shelf depth (Spearman 0.03 / -0.16); N1 gains on eDNA are small (+0.007 / +0.004); on Bio-GO-SHIP
+  N1 raises C but lowers the prokaryote targets (your earlier Bio-GO-SHIP study: PO4 / NO3 helped
+  urea / phosphatase genes, hurt other taxa and genes). Your preference for the next environmental
+  information is **more physics rather than nutrients**: temperature, flow (currents, waves), ocean depth.
+  P already has SST, currents (geostrophic and total), winds, sea level, precipitation, MLD and GEBCO depth;
+  not yet in: waves (e.g. CMEMS GLOBAL_MULTIYEAR_WAV_001_032 significant wave height / period), subsurface or
+  bottom temperature and salinity (GLORYS). Temperature should be in every model whatever N shows
+  (Bio-GO-SHIP: in-situ temperature alone explains 11.2 % of all KOs; E1 has none). For J4 / J5, P needs
+  the physics cube on the Bio-GO-SHIP corridors (only pilot_florida_gulf is built).
 - **Later (documentation for users):** figures of the MODIS-only transfer result, and more tests once the
   model is further along.
 
@@ -2000,6 +2012,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-08 | – | Decision (user): N open until N3 / P / A seed 2 / residual test / J4 rescore are in; no further N and no PN before reassessing; next environmental inputs = more physics (temperature, currents / waves, depth), temperature in every model. Decision log "Stage 2 on A" |
 | 2026-12-08 | bgs embed / bench v3_n1 | J4 on v3_A_s1, v3_N1 ✅ but with the pre-R71 bundle (Granite check 17.60 / 53.80 = old values): all KOs A 5.15, N1 5.07, Granite (same 1,162 tiles) 14.42, raw 5.10; C A 23.27, N1 30.58, Granite 46.02. PACE subset step degenerate (~ -1e30). Extended step now uses read pairs as the depth covariate. Coastal check: PISCES vs measured SFER Spearman PO4 0.03, NO3 -0.16 at every depth class. Next: replace the bundle and rescore |
 | 2026-12-08 | 118954 | L5b eval stage2_n1 ✅ (v3_A_s1, v3_N1; 14:04 CST Dec 7 to 03:26 CST Dec 8): causal 10,725 samples, 9,992 with a valid observation in the 3x3 cells (1,994 with PACE), 2,045 s per window/pace on the 1g slice at batch 4; effective rank at the samples: A e1 126.3, e3 295.8; N1 e1 184.7, e3 387.8. Analysed (scripts/stage2_compare.py; RESULTS.md Stage 2): N1 - A eDNA siteout +0.007, blockout +0.004; SFER PO4/NO3 R^2 < 0 for every set; A + physics/all - A eDNA +0.020 to +0.032 on every split |
 | 2026-12-08 | 118970 | K4b ✅ Bio-GO-SHIP index re-exported: tile_observations 100,534,187 rows, overpasses 413,767,549 rows (0 stale rows). All seven products done, 0 clipped: granules / stored tiles / overpasses: MODIS-Aqua 18,538 / 10,814,917 / 65,054,035; OLCI-A 14,400 / 4,966,248 / 16,829,671; OLCI-B 13,634 / 4,657,592 / 15,920,032; PACE AOP 10,545 / 9,579,546 / 43,819,569; VIIRS-J1 18,162 / 23,366,319 / 96,561,792; VIIRS-J2 13,856 / 22,950,375 / 73,335,560; VIIRS-SNPP 18,965 / 24,199,190 / 102,246,890 (108,100 granules = the manifest). J4 made v3-ready (store from the runs, stats_dir per store, point tiles only); 106 tests pass |
