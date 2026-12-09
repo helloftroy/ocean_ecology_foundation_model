@@ -192,6 +192,25 @@ class TestLoaderV3(unittest.TestCase):
             for i in range(len(s.obs)):
                 s._read_obs(i, float(s.obs["t"].iloc[i]))
 
+    def test_domain_column(self):
+        """Regions with a `domain` (J5) give every observation its domain; without, no column."""
+        self.assertNotIn("domain", self.seq().obs.columns)
+        regs = self.cfg.raw["regions"]
+        try:
+            for k in regs:
+                regs[k]["domain"] = "florida"
+            from oefm.loader import tile_domains
+
+            s = self.seq()
+            self.assertGreater(len(s.obs), 0)
+            want = s.obs["tile_id"].map(tile_domains(self.cfg)).fillna("")
+            self.assertTrue((s.obs["domain"] == want).all())
+            self.assertTrue(set(s.obs["domain"]) <= {"florida", ""})
+            self.assertEqual(sum(s.summary()["anchors_by_domain"].values()), len(s))
+        finally:
+            for k in regs:
+                regs[k].pop("domain", None)
+
     def test_store_switch(self):
         from oefm.loader import set_tile_store, tile_store
         from oefm.normstats import stats_dir

@@ -444,7 +444,10 @@ def main(argv=None) -> None:
             raise SystemExit(f"runs trained on different tile stores {sorted(stores)}: embed them separately")
         from ..loader import set_tile_store
 
-        set_tile_store(cfg, stores.pop())   # v3 runs read the v3 store and its Florida statistics (stats_dir)
+        set_tile_store(cfg, stores.pop())   # v3 runs read the v3 store
+        from .evaluate import follow_run_stats
+
+        follow_run_stats(cfg, models)       # each run's own statistics (J5); older runs: Florida's (stats_dir)
         (out_dir / "models.json").write_text(json.dumps([i for _, i in models], indent=1))
         pts = sample_points(bundle)[["key", "lat", "lon", "time_utc"]].drop_duplicates("key").reset_index(drop=True)
         embed(cfg, models, out_dir, tcfg, args.windows, ["visible", "drop"], args.batch, args.workers, args.limit,

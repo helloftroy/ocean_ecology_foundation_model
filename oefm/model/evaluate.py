@@ -110,13 +110,37 @@ def load_run(cfg, run: str, weights: str, device) -> tuple[Model, dict]:
     return m, {"run": run, "arm": st["config"]["arm"], "step": int(st.get("step", -1)), "weights": str(p)}
 
 
-def _obs_maker(cfg, with_ridge: bool = False):
+def run_stats_dir(cfg, tcfg: dict | None) -> Path:
+    """The normalisation statistics a run was trained with (recorded as data.stats_dir since J5),
+    else this config's (runs trained before the statistics were recorded)."""
+    from ..config import REPO_ROOT
+
+    rec = ((tcfg or {}).get("data") or {}).get("stats_dir")
+    if not rec:
+        return stats_dir(cfg)
+    p = Path(rec)
+    return p if p.is_absolute() else REPO_ROOT / p
+
+
+def follow_run_stats(cfg, models) -> bool:
+    """When every run was normalised with the same statistics, make them this config's (so the PACE,
+    amplitude and sensor steps use them too) and return True; False when the runs differ (embed then
+    reads the points once per set of statistics; the other model steps are skipped)."""
+    sds = {run_stats_dir(cfg, getattr(m, "train_config", None)) for m, _ in models}
+    if len(sds) != 1:
+        return False
+    cfg.raw.setdefault("processing", {})["stats_dir"] = str(sds.pop())
+    return True
+
+
+def _obs_maker(cfg, with_ridge: bool = False, stats: Path | None = None):
     """TrainData's per-observation preparation (normalisation, masks, quality, amplitude) without
-    building a training index."""
+    building a training index. stats: the statistics directory (default this config's)."""
+    sd = stats or stats_dir(cfg)
     te = TrainData.__new__(TrainData)
     te.cfg = cfg
-    te.norm = Normalizer.load(stats_dir(cfg) / "normstats.json")
-    rp = stats_dir(cfg) / "pace_ridge.npz"
+    te.norm = Normalizer.load(sd / "normstats.json")
+    rp = sd / "pace_ridge.npz"
     te.ridge = dict(np.load(rp)) if (with_ridge and rp.exists()) else None
     return te
 
@@ -170,7 +194,7 @@ def window_spec(window: str) -> dict:
 
 class PointSet(torch.utils.data.Dataset):
     def __init__(self, cfg, points, window: str, pace: str, length: int, sensors, offset_days: float = 0,
-                 physics: bool = False) -> None:
+                 physics: bool = False, stats: Path | None = None) -> None:
         spec = window_spec(window)
         self.pts = points.reset_index(drop=True)
         self.offset = float(offset_days) * 86400.0
@@ -184,7 +208,7 @@ class PointSet(torch.utils.data.Dataset):
         self.seq = TileSequences(cfg, split="all", mode=spec["mode"], length=length, anchors="pace", sensors=sensors,
                                  pace="drop" if pace == "drop" else "visible", selection="recent",
                                  include_300m=True, physics=physics, window_days=spec["days"], tiles=tiles)
-        self.te = _obs_maker(cfg)
+        self.te = _obs_maker(cfg, stats=stats)
 
     def __len__(self) -> int:
         return len(self.pts)
@@ -301,33 +325,44 @@ def embed(cfg, models: list[tuple[Model, dict]], out_dir: Path, tcfg: dict, wind
             parts: list[tuple[dict, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
             # stage 2 P / PN: physics in the context unless --pace nophys (the same runs without physics)
             phys = pace != "nophys" and any(getattr(m, "use_physics", False) for m, _ in models)
+            # runs normalised with different statistics (J5 vs the Florida runs) read the points once per
+            # statistics; the sample counts and raw reflectance come from the first group
+            groups: dict[Path, list] = {}
+            for model, info in models:
+                groups.setdefault(run_stats_dir(cfg, getattr(model, "train_config", None)), []).append((model, info))
             for off in spec["offsets"]:
                 sensors = list(MODIS_ONLY) if pace == "modis" else tcfg["data"].get("sensors")
-                ds = PointSet(cfg, pts, window, pace, int(tcfg["data"]["length"]), sensors, off, physics=phys)
-                dl = torch.utils.data.DataLoader(ds, batch_size=batch, num_workers=workers, collate_fn=_collate_points)
                 feats: dict[str, np.ndarray] = {}
                 raw = np.full((n, len(MODIS_REF_WL)), np.nan, np.float32)
                 n_obs = np.zeros(n, np.int16)
                 n_pace = np.zeros(n, np.int16)
                 span = np.full(n, np.nan, np.float32)
-                for bt, meta in dl:
-                    for mm in meta:
-                        raw[mm["k"]], n_obs[mm["k"]], n_pace[mm["k"]] = mm["raw"], mm["n_obs"], mm["n_pace"]
-                        span[mm["k"]] = mm["span"]
-                    if bt is None:
-                        continue
-                    # collate keeps items with observations, in order; those are exactly the ones with nb set
-                    has = [mm for mm in meta if mm["nb"] is not None]
-                    bt = to_device(bt, device)
-                    for model, info in models:
-                        with torch.autocast(**amp):
-                            res = _point_embeddings(model, bt, [h["nb"] for h in has])
-                        for name, arr in res.items():
-                            key = f"{info['run']}__{name}"
-                            if key not in feats:
-                                feats[key] = np.full((n, arr.shape[1]), np.nan, np.float32)
-                            feats[key][[h["k"] for h in has]] = arr
+                for gi, (sd, gmodels) in enumerate(groups.items()):
+                    ds = PointSet(cfg, pts, window, pace, int(tcfg["data"]["length"]), sensors, off, physics=phys,
+                                  stats=sd)
+                    dl = torch.utils.data.DataLoader(ds, batch_size=batch, num_workers=workers, collate_fn=_collate_points)
+                    for bt, meta in dl:
+                        if gi == 0:
+                            for mm in meta:
+                                raw[mm["k"]], n_obs[mm["k"]], n_pace[mm["k"]] = mm["raw"], mm["n_obs"], mm["n_pace"]
+                                span[mm["k"]] = mm["span"]
+                        if bt is None:
+                            continue
+                        # collate keeps items with observations, in order; those are exactly the ones with nb set
+                        has = [mm for mm in meta if mm["nb"] is not None]
+                        bt = to_device(bt, device)
+                        for model, info in gmodels:
+                            with torch.autocast(**amp):
+                                res = _point_embeddings(model, bt, [h["nb"] for h in has])
+                            for name, arr in res.items():
+                                key = f"{info['run']}__{name}"
+                                if key not in feats:
+                                    feats[key] = np.full((n, arr.shape[1]), np.nan, np.float32)
+                                feats[key][[h["k"] for h in has]] = arr
                 parts.append((feats, raw, n_obs, n_pace, span))
+            if len(groups) > 1:
+                log(f"embed {window}/{pace}: {len(groups)} sets of normalisation statistics: "
+                    + "; ".join(f"{sd} ({', '.join(i['run'] for _, i in g)})" for sd, g in groups.items()))
             feats, raw, n_obs, n_pace, span = _combine_offsets(parts, spec["offsets"])
             dest = out_dir / f"embeddings_{window}_{pace}.npz"
             np.savez_compressed(dest, key=pts["key"].to_numpy().astype(str), raw=raw, n_obs=n_obs, n_pace=n_pace,
@@ -999,6 +1034,12 @@ def main(argv=None) -> None:
         from ..loader import set_tile_store
 
         set_tile_store(cfg, stores.pop())
+        same_stats = follow_run_stats(cfg, models)
+        if not same_stats:
+            skip = sorted({"pace", "amplitude", "sensor"} & set(args.steps))
+            if skip:
+                print(f"runs normalised with different statistics: steps {skip} skipped (run them per run)", flush=True)
+                args.steps = [s for s in args.steps if s not in skip]
         (out_dir / "models.json").write_text(json.dumps([i for _, i in models], indent=1))
     if "embed" in args.steps:
         embed(cfg, models, out_dir, tcfg, args.windows, args.pace, args.batch, args.workers, args.limit)

@@ -175,10 +175,33 @@ class TrainData(torch.utils.data.Dataset):
         self.weights = self._weights(d)
 
     def _weights(self, d: dict) -> np.ndarray:
-        """Sampling weights over anchors: balanced by month, PACE era raised to pace_era_share."""
+        """Sampling weights over anchors: balanced by month, PACE era raised to pace_era_share; with
+        training domains (J5) and `domain_share` {domain: share}, balanced within each domain and each
+        domain then given its share (domains missing from domain_share keep their natural share)."""
+        a = self.seq.obs.loc[self.seq.anchors]
+        share = d.get("domain_share")
+        if not share or "domain" not in a.columns:
+            return self._weights_one(a, d)
+        dom = a["domain"].to_numpy()
+        present = sorted(set(dom))
+        unknown = [k for k in share if k not in present]
+        if unknown:
+            raise RuntimeError(f"domain_share names domains without anchors {unknown}; present {present}")
+        natural = {k: float((dom == k).mean()) for k in present}
+        rest = [k for k in present if k not in share]
+        left = max(0.0, 1.0 - sum(float(v) for v in share.values()))
+        tot_rest = sum(natural[k] for k in rest)
+        target = {k: float(share[k]) if k in share else (left * natural[k] / tot_rest if tot_rest else 0.0)
+                  for k in present}
+        w = np.zeros(len(a))
+        for k in present:
+            m = dom == k
+            w[m] = self._weights_one(a[m], d) * target[k]
+        return w / w.sum()
+
+    def _weights_one(self, a, d: dict) -> np.ndarray:
         import pandas as pd
 
-        a = self.seq.obs.loc[self.seq.anchors]
         t = pd.to_datetime(a["t"], unit="s", utc=True)
         month = t.dt.month.to_numpy()
         w = 1.0 / np.bincount(month, minlength=13)[month]

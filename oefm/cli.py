@@ -542,17 +542,14 @@ def cmd_sequences(cfg, args) -> None:
     import pandas as pd
 
     from .grid import grids
-    from .loader import SPLITS, TileSequences, geographic_labels, tile_store, v3_region_tiles
+    from .loader import SPLITS, TileSequences, geographic_labels, tile_store
     from .tiling import tiles_root
 
     if tile_store(cfg) == "v3":
-        from .loader import ZoneTiles
+        from .loader import label_grids
         from .tiling3 import v3_root
 
-        by_zone: dict[str, list[str]] = {}
-        for t in v3_region_tiles(cfg):
-            by_zone.setdefault(t.split(":")[0], []).append(t)
-        geo = geographic_labels(cfg, [ZoneTiles(z, ts) for z, ts in sorted(by_zone.items())])
+        geo = geographic_labels(cfg, label_grids(cfg))
         dest = v3_root(cfg) / "index" / f"sequence_summary_{cfg.raw.get('phase', 'default')}.csv"
     else:
         geo = geographic_labels(cfg, grids(cfg))

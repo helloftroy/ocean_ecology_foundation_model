@@ -83,6 +83,14 @@ def main(argv=None) -> None:
 
     tcfg["data"]["tile_store"] = tcfg["data"].get("tile_store") or tile_store(cfg)   # recorded with the run
     set_tile_store(cfg, tcfg["data"]["tile_store"])
+    from ..normstats import stats_dir
+
+    # the statistics this run is normalised with, recorded so evaluation under any config uses them
+    sd = stats_dir(cfg)
+    tcfg["data"]["stats_dir"] = str(sd.relative_to(REPO_ROOT)) if sd.is_relative_to(REPO_ROOT) else str(sd)
+    tcfg["data"]["config"] = str(cfg.path.relative_to(REPO_ROOT)) if cfg.path.is_relative_to(REPO_ROOT) else str(cfg.path)
+    if (cfg.raw.get("training") or {}).get("domain_share") and not tcfg["data"].get("domain_share"):
+        tcfg["data"]["domain_share"] = dict(cfg.raw["training"]["domain_share"])
     s2 = tcfg.setdefault("stage2", {})
     if s2.get("physics"):   # the physics input's shape comes from the cube this run trains on
         import zarr
@@ -168,6 +176,13 @@ def main(argv=None) -> None:
     if main_proc:
         print(f"arm {arm} | params {n_params / 1e6:.1f} M | world {world} | per-GPU batch {per} | accumulation {accum} "
               f"| effective batch {per * accum * world} | anchors {len(data):,} | device {device}", flush=True)
+        a = data.seq.obs.loc[data.seq.anchors]
+        if "domain" in a.columns:
+            dom = a["domain"].to_numpy()
+            for k in sorted(set(dom)):
+                m = dom == k
+                print(f"  domain {k or '-'}: {int(m.sum()):,} anchors in {a.loc[m, 'tile_id'].nunique():,} tiles, "
+                      f"sampling share {float(data.weights[m].sum()):.3f}", flush=True)
     model.train()
     wait = comp = 0.0
     seqs = 0

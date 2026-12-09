@@ -34,6 +34,7 @@ class Region:
     notes: str = ""
     zone: str | None = None
     windows: tuple = ()
+    domain: str | None = None     # training domain (J5: florida / biogoship): own geographic labels and share
 
     @property
     def bbox(self) -> tuple[float, float, float, float]:
@@ -107,7 +108,7 @@ class Config:
             wins = tuple(Window(self._date(x["start"]), self._date(x["end"]), (x.get("name", "window"),))
                          for x in spec.get("windows", []) or [])
             out[key] = Region(key, spec.get("name", key), w, s, e, n, (spec.get("notes") or "").strip(),
-                              spec.get("zone"), tuple(merge_windows(list(wins))))
+                              spec.get("zone"), tuple(merge_windows(list(wins))), spec.get("domain"))
         return out
 
     @property

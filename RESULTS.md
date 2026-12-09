@@ -1049,7 +1049,8 @@ Granite, i.e. the non-technical variance is ~ 0 after technical removal on so fe
 at this size and not readable. Cause: the leave-one-cruise-out fit has only 2-3 cruises, so each fold
 trains on 1-2 cruises and the technical and cruise-offset terms (the cruise_offsets column is also ~1e28)
 are extrapolated to a cruise they were never fitted on; the predictions blow up. A tile-level
-cross-validation within cruises, or more PACE-era cruises, would be needed to read PACE here.
+cross-validation within cruises, or more PACE-era cruises, would be needed to read PACE here. To be reassessed once a
+corridor-trained model (J5) exists (your decision 2026-12-08).
 
 Reading:
 - **Out of its training domain, the Florida-trained encoder is far below Granite**: all KOs 5.2 (A) vs 14.4

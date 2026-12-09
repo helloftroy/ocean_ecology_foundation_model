@@ -165,13 +165,40 @@ class ZoneTiles:
 
 
 def label_grids(cfg: Config) -> list:
-    """The grids geographic_labels works on: the v2 pilot grids, or the v3 region tiles per zone."""
+    """The grids geographic_labels works on: the v2 pilot grids, or the v3 region tiles per zone
+    (per domain and zone when regions carry a `domain`)."""
     if tile_store(cfg) == "v3":
-        by_zone: dict[str, list[str]] = {}
-        for t in v3_region_tiles(cfg):
-            by_zone.setdefault(t.split(":")[0], []).append(t)
-        return [ZoneTiles(z, ts) for z, ts in sorted(by_zone.items())]
+        return zone_groups(cfg, v3_region_tiles(cfg))
     return grids(cfg)
+
+
+def tile_domains(cfg: Config) -> dict[str, str]:
+    """tile_id -> training domain ('' without domains). Domains are taken in config order and a
+    tile belongs to the first domain whose regions hold it, so every location has one domain."""
+    order: list[str] = []
+    by: dict[str, list] = {}
+    for r in sorted(cfg.regions.values(), key=lambda r: r.key):
+        d = r.domain or ""
+        by.setdefault(d, []).append(r)
+    for r in cfg.regions.values():                  # config order decides which domain wins overlaps
+        d = r.domain or ""
+        if d not in order:
+            order.append(d)
+    out: dict[str, str] = {}
+    for d in order:
+        for t in _region_tiles(tuple(by[d]), 0.05):
+            out.setdefault(t, d)
+    return out
+
+
+def zone_groups(cfg: Config, tile_ids) -> list["ZoneTiles"]:
+    """ZoneTiles per (domain, zone): geographic blocks are drawn within one domain, so adding a
+    domain (J5: the Bio-GO-SHIP corridors) leaves the other domain's held-out blocks unchanged."""
+    dom = tile_domains(cfg) if any(r.domain for r in cfg.regions.values()) else {}
+    by: dict[tuple[str, str], list[str]] = {}
+    for t in tile_ids:
+        by.setdefault((dom.get(t, ""), t.split(":")[0]), []).append(t)
+    return [ZoneTiles(z, sorted(ts)) for (_, z), ts in sorted(by.items())]
 
 
 def v3_region_tiles(cfg: Config, step_deg: float = 0.05) -> list[str]:
@@ -306,10 +333,7 @@ class TileSequences:
             df = index if index is not None else v3_index(cfg, want)
             if want is not None:
                 df = df[df["tile_id"].isin(set(want))]
-            by_zone: dict[str, list[str]] = {}
-            for t in sorted(set(df["tile_id"]) | set(want or [])):
-                by_zone.setdefault(t.split(":")[0], []).append(t)
-            self.grids = [ZoneTiles(z, ts) for z, ts in sorted(by_zone.items())]
+            self.grids = zone_groups(cfg, sorted(set(df["tile_id"]) | set(want or [])))
             self.grid = self.grids[0] if self.grids else None
         else:
             self.grids = grids(cfg)
@@ -334,6 +358,8 @@ class TileSequences:
         geo = geographic_labels(cfg, self.grids)
         df["g_label"] = df["tile_id"].map(geo).fillna("none")
         self.geo = geo
+        if self.store == "v3" and any(r.domain for r in cfg.regions.values()):
+            df["domain"] = df["tile_id"].map(tile_domains(cfg)).fillna("")
         if split != "all":
             want_g, want_t = {"train": ("train", "train"), "val": ("train", "val"),
                               "test_temporal": ("train", "test"), "test_geo": ("geo_test", "train")}[split]
@@ -614,6 +640,8 @@ class TileSequences:
                 "anchors": int(len(a)), "pace_anchors": int((a["family"] == "PACE").sum()),
                 "anchors_by_year": {int(k): int(v) for k, v in years.value_counts().sort_index().items()},
                 "observations": int(len(self.obs)),
+                **({"anchors_by_domain": {str(k): int(v) for k, v in a["domain"].value_counts().sort_index().items()}}
+                   if "domain" in a.columns else {}),
                 "first": str(a["time_utc"].min()) if len(a) else None, "last": str(a["time_utc"].max()) if len(a) else None}
 
 
