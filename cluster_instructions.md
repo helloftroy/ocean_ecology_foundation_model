@@ -1308,6 +1308,10 @@ renamed **P** (physics input), **N** (nutrient decoder), **PN** (both): "D" is t
   bottom temperature and salinity (GLORYS). Temperature should be in every model whatever N shows
   (Bio-GO-SHIP: in-situ temperature alone explains 11.2 % of all KOs; E1 has none). For J4 / J5, P needs
   the physics cube on the Bio-GO-SHIP corridors (only pilot_florida_gulf is built).
+- **Your decision (2026-12-09): N is dropped.** P/N nutrients look like a dead end and PISCES is not
+  trusted to be accurate enough to put into the model, so no further N runs (no N1 / N3 repeats) and no
+  PN. N3 is still evaluated (L5d, already submitted) to close the record. **Seed-repeat runs (the two-seed
+  spread) only for finished products**, not for intermediate arms: v3_A_s2 is not needed now.
 - **Later (documentation for users):** figures of the MODIS-only transfer result, and more tests once the
   model is further along.
 
@@ -2091,6 +2095,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-09 | – | Decision (user): N dropped (no N repeats, no PN; PISCES not trusted as a model input/target); seed repeats only for finished products, so v3_A_s2 can be cancelled if still pending. Running 118787 is probably v3_P (submitted with N1 / N3); pending 118884, 119161 to identify. J5a finished (results to come) |
 | 2026-12-09 | 119154 | L5c residual-phosphate test ✅ (stage2_n1_resid; 8,406 samples with PISCES): adding PISCES PO4 to E1 gains <= 0.006 R^2 for A and N1 alike (eDNA siteout A +0.0049, N1 +0.0044, difference -0.0005 [-0.0020, +0.0008]; blockout +0.0035 / +0.0050); no sign N1 put phosphate into E1, little was missing. RESULTS.md "Residual-phosphate test" |
 | 2026-12-09 | 118786 | train v3_N3 ✅ 30,000 steps in 45.1 h (ended 23:51 CST Dec 8; follow-on 118862 cancelled itself): 23.7 seq/s, loader wait 15.1 %, 26.7 GB; last 8 recon 0.39-0.63 (OLCI 0.78-1.49, PACE 0.13-1.07, MODIS 0.16-0.26, VIIRS 0.21-0.52), nut 0.061-0.221 at weight 0.4349; effective rank E1 221.9. v3_A_s2 started next (ahead of P). Next: L5d (evaluate N3) |
 | 2026-12-09 | 119157 | J4 rescore v3_n1 with the R71 bundle: Granite check 16.86 / 51.87 / 13.18 / 13.01 / 15.57 / 10.68 / 20.01 (= R71); paired and pace written (pace still degenerate, ~ -1e30); extended ❌ ValueError NaN in SplineTransformer: 2 HiSeq I09N-2016 samples (I9N2016_014, _015) have no read pairs. Fixed (left out; the bundle has them in no tile); Granite expected values now follow the bundle version. j5_A_s1 submitted (J5a / J5b). J5 choices written to the decision log |
