@@ -51,6 +51,9 @@ Every new result goes here in the same commit as the code or job it comes from.
    new stations and blocks (eval stage2_n1). Residual-phosphate test (2026-12-09): PISCES phosphate adds
    <= 0.006 on top of A's or N1's E1 and the gain is not smaller for N1, so no sign the head put nutrient
    information into E1 (and little was missing).
+   N3 (larger nutrient weight, eval 2026-12-10) is no better: eDNA N3 - A -0.006 to +0.007 (causal), below
+   N1 on held-out blocks (-0.013 [-0.021, -0.005]), and clearly worse at the 3-year window (eDNA -0.037 to
+   -0.056 on every split). N is closed (decision 2026-12-09).
 11. (2026-12-08) PISCES does not track measured SFER PO4 / NO3 anywhere on the shelf (Spearman 0.03 / -0.16;
    measured values mostly at detection), which explains why N cannot help them. On Bio-GO-SHIP (R71 bundle,
    2026-12-09) the Florida-trained E1 is far below Granite (all KOs A 5.13 vs Granite 13.99 on the same tiles;
@@ -1014,6 +1017,125 @@ Reading:
 - Measured SFER phosphate stays unpredictable (R^2 < 0) with E1, E1 + PISCES PO4, and PISCES PO4 alone.
 - With N1's small eDNA gains (+0.007 / +0.004), the readouts so far give N little to stand on. N3 (L5d)
   and the A seed spread decide it.
+
+### N3 evaluation (L5d, eval stage2_n3 + stage2_n3_resid, 2026-12-10): N3 is no better than N1, worse at long windows
+
+v3_A_s1, v3_N1 and v3_N3 re-embedded in one job; the residual test uses the same embeddings. CSVs:
+`eval_results/stage2_n3_reside/` (main evaluation; `stage2_compare.csv` = causal pairs below,
+`stage2_compare_retro.csv` = retro / retro1 / retro3 / seasonal) and `eval_results/stage2_n3_reside/residual/`
+(residual test). Consistency check: every A and N1 cell (A - N1, A + physics, A - site_season) reproduces
+stage2_n1 to the third decimal, so the re-embedding is deterministic and the N3 numbers are directly comparable.
+Same protocol as the N1 section: cell = dataset x family x test year (x split), family median test R^2, eDNA with
+sequencing covariates, 95 % intervals resample whole test years. N3 = nutrient weight 0.4349 (N1's head with a
+larger weight); training record in "Training records".
+
+**N3 - A, E1, causal:**
+
+| Set | Split | Cells | v3_N3/e1 | v3_A_s1/e1 | Difference | 95 % (years) | Share a > b |
+|---|---|---|---|---|---|---|---|
+| edna | rotate | 70 | 0.321 | 0.327 | -0.006 | [-0.008, -0.002] | 40% |
+| edna | randfold | 70 | 0.316 | 0.318 | -0.002 | [-0.012, +0.006] | 50% |
+| edna | siteout | 70 | 0.259 | 0.252 | +0.007 | [+0.000, +0.014] | 54% |
+| edna | blockout | 70 | 0.234 | 0.243 | -0.009 | [-0.019, +0.001] | 40% |
+| edna_16S | rotate | 35 | 0.380 | 0.383 | -0.004 | [-0.012, +0.005] | 49% |
+| edna_16S | randfold | 35 | 0.373 | 0.379 | -0.006 | [-0.017, +0.007] | 49% |
+| edna_16S | siteout | 35 | 0.302 | 0.300 | +0.001 | [-0.010, +0.012] | 46% |
+| edna_16S | blockout | 35 | 0.277 | 0.286 | -0.009 | [-0.029, +0.008] | 34% |
+| edna_18S | rotate | 35 | 0.263 | 0.271 | -0.008 | [-0.015, -0.003] | 31% |
+| edna_18S | randfold | 35 | 0.258 | 0.258 | +0.001 | [-0.007, +0.007] | 51% |
+| edna_18S | siteout | 35 | 0.217 | 0.204 | +0.013 | [+0.004, +0.019] | 63% |
+| edna_18S | blockout | 35 | 0.192 | 0.200 | -0.008 | [-0.015, -0.002] | 46% |
+| fish | rotate | 11 | 0.044 | 0.037 | +0.007 | [-0.001, +0.014] | 64% |
+| fish_crcp | rotate | 4 | -0.039 | -0.046 | +0.007 | [-0.010, +0.024] | 50% |
+| fish_maxn | rotate | 7 | 0.091 | 0.084 | +0.007 | [-0.003, +0.016] | 71% |
+| sfer | rotate | 32 | 0.241 | 0.238 | +0.003 | [-0.009, +0.013] | 47% |
+| sfer | randfold | 32 | 0.241 | 0.236 | +0.005 | [-0.005, +0.013] | 56% |
+| sfer | siteout | 32 | 0.142 | 0.140 | +0.002 | [-0.026, +0.029] | 59% |
+| sfer | blockout | 32 | 0.185 | 0.191 | -0.005 | [-0.019, +0.006] | 38% |
+| sfer:po4 | rotate | 8 | -0.037 | -0.035 | -0.002 | [-0.025, +0.024] | 38% |
+| sfer:po4 | randfold | 8 | -0.032 | -0.031 | -0.001 | [-0.023, +0.022] | 50% |
+| sfer:po4 | siteout | 8 | -0.239 | -0.231 | -0.007 | [-0.112, +0.086] | 62% |
+| sfer:po4 | blockout | 8 | -0.129 | -0.090 | -0.039 | [-0.068, -0.012] | 12% |
+| sfer:no3 | rotate | 8 | -0.080 | -0.071 | -0.009 | [-0.036, +0.011] | 62% |
+| sfer:no3 | randfold | 8 | -0.077 | -0.077 | +0.000 | [-0.014, +0.014] | 62% |
+| sfer:no3 | siteout | 8 | -0.174 | -0.166 | -0.008 | [-0.040, +0.031] | 50% |
+| sfer:no3 | blockout | 8 | -0.121 | -0.114 | -0.007 | [-0.029, +0.016] | 50% |
+
+**N3 - N1, E1, causal:**
+
+| Set | Split | Cells | v3_N3/e1 | v3_N1/e1 | Difference | 95 % (years) | Share a > b |
+|---|---|---|---|---|---|---|---|
+| edna | rotate | 70 | 0.321 | 0.328 | -0.007 | [-0.012, -0.001] | 39% |
+| edna | randfold | 70 | 0.316 | 0.318 | -0.003 | [-0.014, +0.008] | 49% |
+| edna | siteout | 70 | 0.259 | 0.259 | +0.000 | [-0.006, +0.008] | 51% |
+| edna | blockout | 70 | 0.234 | 0.247 | -0.013 | [-0.021, -0.005] | 30% |
+| edna_16S | blockout | 35 | 0.277 | 0.289 | -0.012 | [-0.024, +0.000] | 37% |
+| edna_18S | rotate | 35 | 0.263 | 0.273 | -0.011 | [-0.020, -0.002] | 26% |
+| edna_18S | blockout | 35 | 0.192 | 0.205 | -0.014 | [-0.022, -0.005] | 23% |
+| fish | rotate | 11 | 0.044 | 0.033 | +0.011 | [+0.001, +0.021] | 73% |
+| fish_crcp | rotate | 4 | -0.039 | -0.063 | +0.024 | [+0.006, +0.042] | 75% |
+| sfer | rotate | 32 | 0.241 | 0.242 | -0.001 | [-0.006, +0.005] | 41% |
+| sfer | siteout | 32 | 0.142 | 0.149 | -0.007 | [-0.019, +0.003] | 41% |
+| sfer | blockout | 32 | 0.185 | 0.189 | -0.004 | [-0.011, +0.003] | 41% |
+| sfer:po4 | blockout | 8 | -0.129 | -0.094 | -0.034 | [-0.059, -0.011] | 12% |
+| sfer:no3 | siteout | 8 | -0.174 | -0.146 | -0.028 | [-0.079, +0.020] | 38% |
+
+**N3 - A, E3 (encoder output before pooling), causal, eDNA:** rotate -0.001 [-0.005, +0.003], randfold +0.000
+[-0.005, +0.005], siteout +0.007 [-0.001, +0.014], blockout -0.011 [-0.017, -0.003] (16S blockout -0.019
+[-0.030, -0.009]; 18S siteout +0.015 [+0.005, +0.022]). Fish +0.010 [-0.001, +0.019]; SFER within +-0.006;
+SFER NO3 siteout +0.029 [+0.003, +0.056] (R^2 still -0.137).
+
+**N3 - A and N3 - N1, E1, longer windows (eDNA; `stage2_compare_retro.csv`):**
+
+| Window | Split | N3 | A | N3 - A | N1 | N3 - N1 |
+|---|---|---|---|---|---|---|
+| retro | rotate | 0.318 | 0.327 | -0.009 [-0.022, -0.001] | 0.333 | -0.016 [-0.018, -0.013] |
+| retro | randfold | 0.315 | 0.321 | -0.006 [-0.017, +0.004] | 0.329 | -0.014 [-0.021, -0.008] |
+| retro | siteout | 0.257 | 0.253 | +0.004 [-0.004, +0.011] | 0.257 | -0.000 [-0.008, +0.010] |
+| retro | blockout | 0.226 | 0.237 | -0.011 [-0.015, -0.008] | 0.245 | -0.019 [-0.028, -0.008] |
+| retro1 | rotate | 0.296 | 0.301 | -0.006 [-0.021, +0.007] | 0.300 | -0.005 [-0.015, +0.005] |
+| retro1 | randfold | 0.286 | 0.289 | -0.003 [-0.019, +0.011] | 0.287 | -0.001 [-0.018, +0.012] |
+| retro1 | siteout | 0.233 | 0.238 | -0.006 [-0.017, +0.005] | 0.229 | +0.003 [-0.013, +0.013] |
+| retro1 | blockout | 0.216 | 0.220 | -0.004 [-0.012, +0.008] | 0.222 | -0.006 [-0.014, +0.002] |
+| retro3 | rotate | 0.264 | 0.302 | -0.037 [-0.078, -0.013] | 0.304 | -0.039 [-0.081, -0.014] |
+| retro3 | randfold | 0.245 | 0.292 | -0.047 [-0.087, -0.021] | 0.289 | -0.044 [-0.083, -0.019] |
+| retro3 | siteout | 0.183 | 0.227 | -0.044 [-0.095, -0.012] | 0.219 | -0.036 [-0.082, -0.001] |
+| retro3 | blockout | 0.154 | 0.211 | -0.056 [-0.099, -0.027] | 0.205 | -0.051 [-0.093, -0.022] |
+
+Other sets, longer windows: SFER N3 - A within [-0.014, +0.009] in every window and split; fish seasonal
+N3 - A +0.033 [+0.006, +0.060] (N3 - N1 +0.008 [-0.006, +0.024]); fish retro N3 - A +0.001.
+
+**N3 - location-and-season baseline, causal:** eDNA siteout +0.292 [+0.271, +0.312], blockout +0.293 [+0.279,
++0.303], rotate -0.016 [-0.045, +0.008], randfold +0.000; fish +0.058 [+0.026, +0.089]; SFER blockout +0.336
+[+0.299, +0.373]. (A: +0.285 / +0.302; N1: +0.292 / +0.306.)
+
+**Residual-phosphate test with N3 (all windows causal, retro, retro1, retro3; `scripts/residual_phosphate.py
+--runs v3_A_s1 v3_N1 v3_N3`).** A and N1 rows are identical to the L5c table; N3:
+
+| Split | Set | Gain for N3 | Gain N3 - gain A (share of cells smaller) |
+|---|---|---|---|
+| rotate | eDNA (140 cells) | +0.0030 [-0.0006, +0.0056] (> 0 in 74 %) | +0.0027 [+0.0005, +0.0054] (43 %) |
+| rotate | fish CRCP (16) | -0.0000 [-0.0006, +0.0007] (50 %) | +0.0013 [+0.0000, +0.0032] (38 %) |
+| rotate | fish MaxN (14) | +0.0002 [-0.0002, +0.0007] (71 %) | +0.0002 [-0.0006, +0.0012] (50 %) |
+| rotate | SFER (128) | +0.0007 [-0.0007, +0.0017] (55 %) | +0.0002 [-0.0006, +0.0010] (58 %) |
+| siteout | eDNA (140) | +0.0049 [+0.0022, +0.0082] (74 %) | -0.0000 [-0.0031, +0.0024] (46 %) |
+| siteout | SFER (128) | -0.0009 [-0.0040, +0.0017] (52 %) | +0.0057 [+0.0000, +0.0147] (51 %) |
+| blockout | eDNA (140) | +0.0050 [+0.0013, +0.0087] (63 %) | +0.0014 [-0.0004, +0.0031] (53 %) |
+| blockout | SFER (128) | -0.0022 [-0.0037, -0.0007] (43 %) | -0.0003 [-0.0032, +0.0026] (57 %) |
+
+Reading:
+- **A stronger nutrient head does not help and starts to hurt.** N3 - A on eDNA, causal: -0.006 to +0.007,
+  with held-out blocks -0.009 [-0.019, +0.001]; N3 is below N1 on blocks (-0.013 [-0.021, -0.005]) and held-out
+  years (-0.007). So N1's small gains (+0.007 / +0.004) do not grow with the weight; they shrink or reverse.
+- **The 3-year window degrades clearly**: eDNA N3 - A -0.037 to -0.056 on every split (intervals exclude 0,
+  A ahead in 71-80 % of cells), while N1 at retro3 is level with A. The heavier head appears to cost E1 the
+  long-history information A keeps; at causal / retro the cost is small.
+- Measured SFER nutrients stay unpredictable (PO4 / NO3 R^2 < 0); N3 is worse than A on SFER PO4 blockout
+  (-0.039 [-0.068, -0.012]).
+- Fish is the only set that leans towards N3 (+0.007 causal, +0.033 seasonal; 11 cells, 2 families).
+- Residual test: N3's gain from PISCES PO4 is never smaller than A's (eDNA siteout difference -0.0000), so
+  even with the larger weight there is no sign of nutrient information in E1.
+- This closes N: N1 ~ A, N3 <= N1, retro3 worse; consistent with the decision of 2026-12-09 (N dropped).
 
 ### Coastal check (a): PISCES vs measured SFER nutrients by bottom depth (2026-12-08)
 

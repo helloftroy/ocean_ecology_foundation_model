@@ -714,6 +714,8 @@ sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --dependenc
 ```
 Bring back `data/runs/eval_stage2_n3/*.csv` and `data/runs/eval_stage2_n3_resid/robust_*.csv` to
 `multimodal_seusmbol/eval_results/stage2_n3/` and `.../stage2_n3_resid/`; no logs needed unless one fails.
+L5d ✅ (2026-12-10; copied to `eval_results/stage2_n3_reside/`, residual in its `residual/` subfolder): N3 no
+better than N1, worse at retro3; N closed (RESULTS.md "N3 evaluation").
 
 *L2. A on v3, two seeds (ready 2026-12-03; GPU; ~28 h each, in parallel if the GPU cap allows, else one after the other):*
 ```bash
@@ -2096,6 +2098,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-10 | L5d (job nos. not given) | eval stage2_n3 + stage2_n3_resid ✅ (A, N1, N3 re-embedded; A and N1 reproduce stage2_n1 exactly). CSVs in eval_results/stage2_n3_reside/ (+ residual/). eDNA causal N3 - A: rotate -0.006 [-0.008, -0.002], siteout +0.007 [+0.000, +0.014], blockout -0.009 [-0.019, +0.001]; N3 - N1 blockout -0.013 [-0.021, -0.005]; retro3 N3 - A -0.037 to -0.056 on every split. Residual: N3 gain from PISCES PO4 not smaller than A's (eDNA siteout -0.0000). N closed; RESULTS.md "N3 evaluation", headline 10 amended |
 | 2026-12-09 | J4 extended rerun (job no. not given) | ✅ extended + report on the R71 bundle (1,628 causal / 1,595 retro tiles); CSVs in eval_results/biogoship_v3_n1_r71/. Paired, causal: all KOs A 5.13, N1 5.19, raw 5.19, Granite (same 1,162 tiles) 13.99; C A 11.63 (pre-R71 23.27: halved, now below raw 15.26), N1 24.50, Granite 44.16; N1 lowers A 3.41 -> 1.68, Dp 3.26 -> 0.96. Extended causal all KOs A 7.71, N1 6.32, raw 3.58. Gap to Granite unchanged; N1's C advantage real and larger (+12.9). Headline 11 updated |
 | 2026-12-09 | 119160 | J5a ✅ sequences + normstats for j5_florida_biogoship (09:02-09:09 CST Dec 9 for normstats). normstats rrs 2,996 obs, 183 bands, s(443) 1.20e-4 (Florida 1.32e-4); surface 3,000 obs, 122 bands, s(443) 1.24e-3 (Florida 1.33e-3); PACE ridge 348,018 spectra, 36 heritage bands, alpha 1e-4, hold-out variance explained 0.949 (Florida 0.971: open-ocean PACE spectra less predictable from heritage bands, or more varied) -> train_stats/j5_florida_biogoship/. Sequences (retro, all): train 5,974,806 anchors on 6,686 tiles (PACE 526,275), i.e. Florida 858,365 on 161 tiles (as v3_A_s1) + corridors ~5,116,441 on ~6,525 tiles (natural Florida share 14.4 %); per year 2018-2025 402,205 / 146,033 / 396,906 / 355,133 / 406,497 / 667,206 / 2,253,091 / 1,347,735 (2024-25 = the seasonal windows). val 116,187 (998 tiles), test_temporal 242,685 (1,024), test_geo 1,877,397 (2,194). With 50 / 50 sampling over 30,000 x 128 = 3.84 M sequences: each Florida anchor is drawn ~2.2 times (v3_A_s1 ~4.5), each corridor anchor ~0.38 times. The sequence summary has no per-domain column (domain counts are printed in the training log) |
 | 2026-12-09 | – | Decision (user): N dropped (no N repeats, no PN; PISCES not trusted as a model input/target); seed repeats only for finished products, so v3_A_s2 can be cancelled if still pending. Jobs: 118787 = v3_A_s2 (running since 23:51 CST Dec 8; cancelled by you per this decision), 118884 = v3_P (pending, next), 119161 = J5b j5_A_s1 (pending, after P) |
