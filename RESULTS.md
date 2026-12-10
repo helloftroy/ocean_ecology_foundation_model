@@ -1026,8 +1026,8 @@ v3_A_s1, v3_N1 and v3_N3 re-embedded in one job; the residual test uses the same
 (residual test). Consistency check: every A and N1 cell (A - N1, A + physics, A - site_season) reproduces
 stage2_n1 to the third decimal, so the re-embedding is deterministic and the N3 numbers are directly comparable.
 Same protocol as the N1 section: cell = dataset x family x test year (x split), family median test R^2, eDNA with
-sequencing covariates, 95 % intervals resample whole test years. N3 = nutrient weight 0.4349 (N1's head with a
-larger weight); training record in "Training records".
+sequencing covariates, 95 % intervals resample whole test years. N3 = nutrient weight 0.4349 (three times N1's 0.1470;
+same head); training record in "Training records".
 
 **N3 - A, E1, causal:**
 
