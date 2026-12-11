@@ -810,7 +810,12 @@ evaluation yet; training records only (last 8 log records, steps 29,860-30,000, 
 | v3_A_s1 | 117953 | 34.9 | 30.6 | 22.8 % | 26.7 | 40.2 M | - | 0.39-0.69 | 0.80-1.52 | 0.13-1.45 | 0.16-0.26 | 0.22-0.54 | - | 122.9 |
 | v3_N1 | 118785 | 44.1 | 24.2 | 7.3 % | 26.7 | 40.2 M + head | 0.1 x 1.4695 = 0.1470 | 0.39-0.64 | 0.78-1.46 | 0.13-1.30 | 0.16-0.24 | 0.21-0.51 | 0.099-0.253 | 197.1 |
 | v3_N3 | 118786 | 45.1 | 23.7 | 15.1 % | 26.7 | 40.2 M + head | 0.3 x 1.4497 = 0.4349 | 0.39-0.63 | 0.78-1.49 | 0.13-1.07 | 0.16-0.26 | 0.21-0.52 | 0.061-0.221 | 221.9 |
+| v3_P | 118884 | 46.97 (stopped at step 29,519, time limit) | 22.4 | 27.9 % | 26.9 | (A + physics tokens and fusion) | - | 0.44-0.66 | 0.87-1.16 | 0.21-0.76 | 0.17-0.58 | 0.26-0.51 | - | 93.8 |
 | P+N benchmark | 118167 | 290 steps | 26.3 | 33 % | 27.3 | 46.7 M | 0.1 x 2.1859 = 0.2186 | | | | | | | |
+
+v3_P: last 8 records are steps 29,360-29,500 (the run stopped at 29,519 with the learning rate at ~1.35e-6, the
+cosine floor; the checkpoint is treated as final). E1 effective rank 93.8, below A's 122.9: physics in the
+context lets E1 use fewer dimensions. Slower than A (22.4 vs 30.6 seq/s), loader wait 27.9 % (physics inputs).
 
 Calibration (first 200 steps at nutrient weight 0, 800 micro-batches): N1 reconstruction 3.3173, nutrient
 2.2574; N3 3.3469, 2.3087; P+N benchmark 3.3008, 1.5100.

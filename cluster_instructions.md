@@ -714,8 +714,26 @@ sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --dependenc
 ```
 Bring back `data/runs/eval_stage2_n3/*.csv` and `data/runs/eval_stage2_n3_resid/robust_*.csv` to
 `multimodal_seusmbol/eval_results/stage2_n3/` and `.../stage2_n3_resid/`; no logs needed unless one fails.
-L5d ✅ (2026-12-10; copied to `eval_results/stage2_n3_reside/`, residual in its `residual/` subfolder): N3 no
+L5d ✅ (119163 / 119164, 2026-12-10; copied to `eval_results/stage2_n3_reside/`, residual in its `residual/` subfolder): N3 no
 better than N1, worse at retro3; N closed (RESULTS.md "N3 evaluation").
+
+L5e (P, one 1g.10gb slice beside J5b; 2026-12-11): P stopped at step 29,519 of 30,000 (time limit). Its
+learning rate there is ~1.35e-6 (cosine floor 1e-6), so the last 481 steps would change nothing measurable:
+evaluate the checkpoint now (WEIGHTS=final falls back to checkpoint.pt; the log records step 29519) and
+cancel the follow-on 119360, so that every later evaluation reads the same weights. First the runs without
+physics in the context (`--pace nophys`, P only: A has no physics, so its nophys embedding is identical),
+then A and P with physics, P without physics as `v3_P/e1@nophys`, and the downstream physics control:
+```bash
+scancel 119360
+git pull
+j1=$(sbatch --parsable --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="v3_P",TAG=stage2_p,EXTRA="--batch 4 --windows causal retro retro1 retro3 seasonal --pace nophys --steps embed" cluster/evaluate.sbatch)
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 --dependency=afterok:$j1 \
+  --export=ALL,RUNS="v3_A_s1 v3_P",TAG=stage2_p,EXTRA="--batch 4 --windows causal retro retro1 retro3 seasonal --steps embed probes robust --robust rotate bootstrap spatial --with-paces nophys --extra-features data/eval_external/physics_v3.npz --concat v3_A_s1/e1+physics/all v3_P/e1+physics/all" cluster/evaluate.sbatch
+```
+Bring back `data/runs/eval_stage2_p/*.csv` to `multimodal_seusmbol/eval_results/stage2_p/`, plus the job
+numbers. Readouts (decision log "Stage 2 on A"): P - A, P - (A + physics/all) (the bar: +0.020 to +0.032 on
+eDNA), P@nophys - A (does the encoder still work without physics), P + physics/all - P (physics P left unused).
 
 *L2. A on v3, two seeds (ready 2026-12-03; GPU; ~28 h each, in parallel if the GPU cap allows, else one after the other):*
 ```bash
@@ -2098,8 +2116,9 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
-| 2026-12-10 | L5d (job nos. not given) | eval stage2_n3 + stage2_n3_resid ✅ (A, N1, N3 re-embedded; A and N1 reproduce stage2_n1 exactly). CSVs in eval_results/stage2_n3_reside/ (+ residual/). eDNA causal N3 - A: rotate -0.006 [-0.008, -0.002], siteout +0.007 [+0.000, +0.014], blockout -0.009 [-0.019, +0.001]; N3 - N1 blockout -0.013 [-0.021, -0.005]; retro3 N3 - A -0.037 to -0.056 on every split. Residual: N3 gain from PISCES PO4 not smaller than A's (eDNA siteout -0.0000). N closed; RESULTS.md "N3 evaluation", headline 10 amended |
-| 2026-12-09 | J4 extended rerun (job no. not given) | ✅ extended + report on the R71 bundle (1,628 causal / 1,595 retro tiles); CSVs in eval_results/biogoship_v3_n1_r71/. Paired, causal: all KOs A 5.13, N1 5.19, raw 5.19, Granite (same 1,162 tiles) 13.99; C A 11.63 (pre-R71 23.27: halved, now below raw 15.26), N1 24.50, Granite 44.16; N1 lowers A 3.41 -> 1.68, Dp 3.26 -> 0.96. Extended causal all KOs A 7.71, N1 6.32, raw 3.58. Gap to Granite unchanged; N1's C advantage real and larger (+12.9). Headline 11 updated |
+| 2026-12-11 | 118884 / 119161 | train v3_P stopped at the 48 h limit at step 29,519 of 30,000 (46.97 h, 22.4 seq/s, loader wait 27.9 %, 26.9 GB; ended 08:33 CST Dec 11); lr at the cosine floor (~1.35e-6), so the checkpoint is P's final weights: evaluate it (L5e) and cancel follow-on 119360. Last 8 records (steps 29,360-29,500): recon 0.44-0.66, OLCI 0.87-1.16, PACE 0.21-0.76, MODIS 0.17-0.58, VIIRS 0.26-0.51; effective rank E1 93.8 (A 122.9). 'Mean of empty slice' warnings (data.py raw_mean over all-invalid cells) are harmless. Slurm started J5b 119161 (pending since Dec 9, dependency met) before P's follow-on 119360 (just submitted): priority, not a fault. J5b started 08:33 CST Dec 11, follow-on 120048 queued (CHAIN=0) |
+| 2026-12-10 | 119163 / 119164 (L5d) | eval stage2_n3 + stage2_n3_resid ✅ (A, N1, N3 re-embedded; A and N1 reproduce stage2_n1 exactly). CSVs in eval_results/stage2_n3_reside/ (+ residual/). eDNA causal N3 - A: rotate -0.006 [-0.008, -0.002], siteout +0.007 [+0.000, +0.014], blockout -0.009 [-0.019, +0.001]; N3 - N1 blockout -0.013 [-0.021, -0.005]; retro3 N3 - A -0.037 to -0.056 on every split. Residual: N3 gain from PISCES PO4 not smaller than A's (eDNA siteout -0.0000). N closed; RESULTS.md "N3 evaluation", headline 10 amended |
+| 2026-12-09 | 119162 (J4 extended rerun) | ✅ extended + report on the R71 bundle (1,628 causal / 1,595 retro tiles); CSVs in eval_results/biogoship_v3_n1_r71/. Paired, causal: all KOs A 5.13, N1 5.19, raw 5.19, Granite (same 1,162 tiles) 13.99; C A 11.63 (pre-R71 23.27: halved, now below raw 15.26), N1 24.50, Granite 44.16; N1 lowers A 3.41 -> 1.68, Dp 3.26 -> 0.96. Extended causal all KOs A 7.71, N1 6.32, raw 3.58. Gap to Granite unchanged; N1's C advantage real and larger (+12.9). Headline 11 updated |
 | 2026-12-09 | 119160 | J5a ✅ sequences + normstats for j5_florida_biogoship (09:02-09:09 CST Dec 9 for normstats). normstats rrs 2,996 obs, 183 bands, s(443) 1.20e-4 (Florida 1.32e-4); surface 3,000 obs, 122 bands, s(443) 1.24e-3 (Florida 1.33e-3); PACE ridge 348,018 spectra, 36 heritage bands, alpha 1e-4, hold-out variance explained 0.949 (Florida 0.971: open-ocean PACE spectra less predictable from heritage bands, or more varied) -> train_stats/j5_florida_biogoship/. Sequences (retro, all): train 5,974,806 anchors on 6,686 tiles (PACE 526,275), i.e. Florida 858,365 on 161 tiles (as v3_A_s1) + corridors ~5,116,441 on ~6,525 tiles (natural Florida share 14.4 %); per year 2018-2025 402,205 / 146,033 / 396,906 / 355,133 / 406,497 / 667,206 / 2,253,091 / 1,347,735 (2024-25 = the seasonal windows). val 116,187 (998 tiles), test_temporal 242,685 (1,024), test_geo 1,877,397 (2,194). With 50 / 50 sampling over 30,000 x 128 = 3.84 M sequences: each Florida anchor is drawn ~2.2 times (v3_A_s1 ~4.5), each corridor anchor ~0.38 times. The sequence summary has no per-domain column (domain counts are printed in the training log) |
 | 2026-12-09 | – | Decision (user): N dropped (no N repeats, no PN; PISCES not trusted as a model input/target); seed repeats only for finished products, so v3_A_s2 can be cancelled if still pending. Jobs: 118787 = v3_A_s2 (running since 23:51 CST Dec 8; cancelled by you per this decision), 118884 = v3_P (pending, next), 119161 = J5b j5_A_s1 (pending, after P) |
 | 2026-12-09 | 119154 | L5c residual-phosphate test ✅ (stage2_n1_resid; 8,406 samples with PISCES): adding PISCES PO4 to E1 gains <= 0.006 R^2 for A and N1 alike (eDNA siteout A +0.0049, N1 +0.0044, difference -0.0005 [-0.0020, +0.0008]; blockout +0.0035 / +0.0050); no sign N1 put phosphate into E1, little was missing. RESULTS.md "Residual-phosphate test" |
