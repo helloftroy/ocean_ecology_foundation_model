@@ -815,7 +815,7 @@ evaluation yet; training records only (last 8 log records, steps 29,860-30,000, 
 
 v3_P: last 8 records are steps 29,360-29,500 (the run stopped at 29,519 with the learning rate at ~1.35e-6, the
 cosine floor; the checkpoint is treated as final). E1 effective rank 93.8, below A's 122.9: physics in the
-context lets E1 use fewer dimensions. Slower than A (22.4 vs 30.6 seq/s), loader wait 27.9 % (physics inputs).
+context may let E1 use fewer dimensions (one seed; not yet an evaluation). Slower than A (22.4 vs 30.6 seq/s), loader wait 27.9 % (physics inputs).
 
 Calibration (first 200 steps at nutrient weight 0, 800 micro-batches): N1 reconstruction 3.3173, nutrient
 2.2574; N3 3.3469, 2.3087; P+N benchmark 3.3008, 1.5100.
