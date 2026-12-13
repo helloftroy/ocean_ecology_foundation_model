@@ -17,13 +17,18 @@
 # NAME: run name (default stage1_<ARM>), e.g. the second stage-1.5 reconstruction weight:
 #   sbatch --account=191001-366746 --export=ALL,ARM=D,NAME=stage1_D3,OVERRIDES="loss.nu=0.3",CHAIN=1 cluster/train.sbatch
 
+# EXCLUDE=<nodes>: also keep the follow-on jobs off these nodes (pass --exclude=<nodes> to the first sbatch too),
+# e.g. EXCLUDE=ptolemy-gpu-02 (2026-12-13: its GPUs were held by something else; CUDA out of memory at set_device).
+
 set -euo pipefail
+echo "Host: $(hostname) | GPUs in use before start:"; nvidia-smi --query-gpu=index,memory.used,memory.total --format=csv,noheader || true
 export OEFM_ENV="${OEFM_GPU_ENV:-/scratch/ptolemy/users/${USER}/envs/oefm_gpu}"
 source "${SLURM_SUBMIT_DIR:-$(pwd)}/cluster/env.sh"
 ARM="${ARM:?set ARM=A, B, C or D}"
 NAME="${NAME:-stage1_${ARM}}"
 if [ "${CHAIN:-0}" -gt 0 ]; then
   next=$(sbatch --parsable --dependency=afterany:${SLURM_JOB_ID} --account="${SLURM_JOB_ACCOUNT}" \
+         ${EXCLUDE:+--exclude=${EXCLUDE}} \
          --export=ALL,ARM=${ARM},NAME=${NAME},CHAIN=$((CHAIN - 1)) "${REPO_ROOT}/cluster/train.sbatch")
   echo "Queued follow-on job ${next} (CHAIN=$((CHAIN - 1)))"
 fi
