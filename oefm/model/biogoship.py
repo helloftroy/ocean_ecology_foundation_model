@@ -18,6 +18,11 @@ Steps:
   pace      paired tiles with PACE in the window (I09N-2025, parts of A13.5-2024 and I08S-2024): E1
             with PACE visible vs dropped, and Granite on the same tiles. Leave-one-cruise-out over the
             2-3 cruises: indicative only.
+            In-situ temperature (tiles.csv temperature_c), as in the Granite project: `temperature` (cubic
+            spline alone), `granite+T` (32 Granite PCs + spline), `<run>_e1+T` and `raw+T`; checks on all
+            1,215 tiles against the project's values (`temperature_check`, `granite+T_check`).
+  split     the paired predictions split by J5's geographic label of each tile (trained on / held out /
+            buffer) and by cruise era (before 2018 / from 2018): seen vs unseen inside the benchmark.
   extended  all samples, grouped into tiles by the new model's input: same cruise, same 1.2 km cell
             (zone grid slot), same UTC day and same sequencing platform. Targets = mean of the
             samples' targets; log10_depth = tile mean of log10(read_pairs) (ko_reads in pre-R71 bundles). Platform is a
@@ -48,6 +53,11 @@ FOCUS_CRUISES = ("I09N-2025", "I07N", "P02-2022", "GOMECC4")
 # bundles before it (depth = KO-assigned reads)
 GRANITE_EXPECTED = {"clr_all": 16.86, "C": 51.87, "D": 13.18, "A": 13.01, "Dp": 15.57, "B": 10.68, "De": 20.01}
 GRANITE_EXPECTED_PRE_R71 = {"clr_all": 17.60, "C": 53.80, "D": 13.96, "A": 13.71, "Dp": 16.36, "B": 10.33, "De": 18.89}
+# the Granite project's in-situ temperature references on all 1,215 tiles (granite/scores.csv, penalty cv): "temp" =
+# temperature spline alone, "baseline" = 32 Granite PCs + temperature spline. Our reimplementation should be close.
+TEMP_EXPECTED = {"clr_all": 11.17, "C": 47.51, "D": 5.82, "A": 6.80, "Dp": 7.00, "B": 8.13, "De": 20.02}
+GRANITE_T_EXPECTED = {"clr_all": 16.60, "C": 51.22, "D": 12.79, "A": 13.04, "Dp": 15.51, "B": 10.40, "De": 20.28}
+PRE_SATELLITE_YEAR = 2018      # J5 / Florida training imagery starts 2018: earlier cruises are seen only via seasonal windows
 
 
 def wanted(name: str, window: str, sets_other: tuple[str, ...]) -> bool:
@@ -124,7 +134,48 @@ def _tile_any(samples, tile_members, series) -> "pd.Series":  # noqa: F821
 
 
 # ----------------------------------------------------------------------------- paired benchmark
-def paired(cfg, out_dir: Path, windows, pcs: int = 32, sets_other=("e1",), log=print) -> None:
+class with_temperature:
+    """Within this block, benchmark_eval's features_fold treats the LAST column as in-situ temperature: the
+    other columns go through the usual protocol (standardise -> PCA -> first pcs -> standardise) and the
+    temperature becomes a cubic spline (8 knots, linear extrapolation) of its standardised value, appended.
+    This is the Granite project's "P32 + T~" baseline (main_model.py); with no other columns it is "T~" alone."""
+
+    def __init__(self, be):
+        self.be, self.orig = be, be.features_fold
+
+    def __enter__(self):
+        from sklearn.preprocessing import SplineTransformer, StandardScaler
+
+        orig = self.orig
+
+        def fold(x, tr, te, pcs):
+            e, t = x[:, :-1], x[:, -1:]
+            s = StandardScaler().fit(t[tr])
+            sp = SplineTransformer(n_knots=8, degree=3, extrapolation="linear").fit(s.transform(t[tr]))
+            ta, tb = sp.transform(s.transform(t[tr])), sp.transform(s.transform(t[te]))
+            if e.shape[1] == 0:
+                return ta, tb
+            a, b = orig(e, tr, te, pcs)
+            return np.hstack([a, ta]), np.hstack([b, tb])
+
+        self.be.features_fold = fold
+        return self
+
+    def __exit__(self, *exc):
+        self.be.features_fold = self.orig
+        return False
+
+
+def plus_temperature(f, temp) -> "pd.DataFrame":  # noqa: F821
+    """Feature frame with the tile's in-situ temperature as its last column."""
+    out = f.copy()
+    out.columns = [str(c) for c in out.columns]
+    out["temperature_c"] = temp.reindex(out.index).to_numpy(float)
+    return out
+
+
+def paired(cfg, out_dir: Path, windows, pcs: int = 32, sets_other=("e1",), log=print,
+           use_temperature: bool = True) -> None:
     import pandas as pd
 
     bundle = bundle_dir(cfg)
@@ -145,6 +196,19 @@ def paired(cfg, out_dir: Path, windows, pcs: int = 32, sets_other=("e1",), log=p
         f"(B and De may differ by <= 0.03)")
     chk["window"], chk["pcs"], chk["set"], chk["feature_set"] = "-", 32, "granite_check", "granite"
     res_all.append(chk)
+    temp = tiles["temperature_c"] if (use_temperature and "temperature_c" in tiles.columns) else None
+    gran_all = be.load_features(bundle / "granite" / "tile_embeddings.npy", tiles)
+    if temp is not None:
+        t_ok = set(tiles.index[temp.notna()])
+        for cname, f0, exp in (("temperature_check", pd.DataFrame({"temperature_c": temp}), TEMP_EXPECTED),
+                               ("granite+T_check", plus_temperature(gran_all, temp), GRANITE_T_EXPECTED)):
+            with with_temperature(be):
+                c = be.run(bundle, f0, cname, TARGETS, 32, t_ok)
+            g = c.set_index("target")["explained_of_nontechnical"].mul(100)
+            log(f"{cname} ({len(t_ok):,} tiles with temperature; the Granite project's values {exp}): "
+                f"{g.round(2).to_dict()}")
+            c["window"], c["pcs"], c["set"], c["feature_set"] = "-", 32, cname, cname.removesuffix("_check")
+            res_all.append(c)
     for window in windows:
         feats = sample_features(out_dir, window, "visible")
         if not feats:
@@ -161,9 +225,20 @@ def paired(cfg, out_dir: Path, windows, pcs: int = 32, sets_other=("e1",), log=p
         runs = [(f"granite_on_{window}", be.load_features(bundle / "granite" / "tile_embeddings.npy", tiles), 32)]
         runs += [(f"{name.replace('/', '_')}_{window}", f, pcs) for name, f in tf.items()]
         runs += [(f"{name.replace('/', '_')}_{window}_pcs0", f, 0) for name, f in tf.items() if name.endswith("/e1")]
-        for rname, f, p in runs:
+        truns = []
+        if temp is not None:
+            keep &= set(tiles.index[temp.notna()])
+            truns = [(f"temperature_{window}", pd.DataFrame({"temperature_c": temp}), 32),
+                     (f"granite+T_on_{window}", plus_temperature(gran_all, temp), 32)]
+            truns += [(f"{name.replace('/', '_')}+T_{window}", plus_temperature(f, temp), pcs)
+                      for name, f in tf.items() if name.endswith("/e1") or name == "raw"]
+        for k, (rname, f, p) in enumerate(runs + truns):
             log(f"benchmark {rname} (pcs {p})")
-            part = be.run(bundle, f, rname, TARGETS, p, keep)
+            if k >= len(runs):                       # the temperature sets
+                with with_temperature(be):
+                    part = be.run(bundle, f, rname, TARGETS, p, keep)
+            else:
+                part = be.run(bundle, f, rname, TARGETS, p, keep)
             part["window"], part["pcs"], part["set"] = window, p, "paired"
             part["feature_set"] = rname.removesuffix(f"_{window}").removesuffix(f"_{window}_pcs0")
             res_all.append(part)
@@ -330,6 +405,76 @@ def extended(cfg, out_dir: Path, windows, pcs: int = 32, sets_other=("e1",), log
         log(f"-> {out_dir / 'biogoship_extended.csv'}")
 
 
+# ----------------------------------------------------------------------------- seen / unseen
+def tile_geo_labels(tiles, split_config: Path) -> "pd.Series":  # noqa: F821
+    """Benchmark tile -> the J5 run's geographic label of the catalog_v1 tile holding it ('train', 'geo_test',
+    'buffer'; 'none' outside every region tile)."""
+    import pandas as pd
+
+    from ..catalog import point_tile
+    from ..config import load_config
+    from ..loader import geographic_labels, label_grids
+
+    jc = load_config(split_config)
+    lab = geographic_labels(jc, label_grids(jc))
+    return pd.Series({tk: lab.get(point_tile(float(la), float(lo))[0], "none")
+                      for tk, la, lo in zip(tiles.index, tiles["sample_lat"], tiles["sample_lon"])})
+
+
+def subset_scores(pred_file: Path, groups: "pd.Series") -> list[dict]:  # noqa: F821
+    """Explained share within each tile group: 1 - SS(residual) / SS(observed around the pooled mean), from
+    the leave-one-cruise-out predictions (so it adds up with the pooled score)."""
+    z = np.load(pred_file, allow_pickle=True)
+    o, q = z["observed"].astype(float), z["predicted"].astype(float)
+    g = groups.reindex(z["tile_key"]).fillna("none").to_numpy()
+    oc = o - o.mean(0)
+    out = []
+    for lv in sorted(set(g)):
+        m = g == lv
+        out.append({"group": lv, "tiles": int(m.sum()),
+                    "explained": float(1 - ((o[m] - q[m]) ** 2).sum() / max((oc[m] ** 2).sum(), 1e-12))})
+    return out
+
+
+def seen_unseen(cfg, out_dir: Path, split_config: Path, log=print) -> None:
+    """Scores of the paired feature sets split by (a) the J5 geographic label of each tile (was the tile in
+    J5's training set?) and (b) cruise era (before 2018 the training imagery has no matching year). Reads the
+    leave-one-cruise-out predictions of the paired step (<bundle>/eval_<features>/), so run it right after."""
+    import pandas as pd
+
+    bundle = bundle_dir(cfg)
+    f = out_dir / "biogoship_paired.csv"
+    if not f.exists():
+        log("biogoship split: no biogoship_paired.csv")
+        return
+    tiles = pd.read_csv(bundle / "tiles.csv", index_col="tile_key")
+    geo = tile_geo_labels(tiles, split_config)
+    yr = pd.to_datetime(tiles["sample_time_mean"], utc=True, errors="coerce").dt.year
+    era = pd.Series(np.where(yr < PRE_SATELLITE_YEAR, "pre2018", "2018on"), index=tiles.index)
+    log(f"biogoship split: J5 labels of the 1,215 tiles {geo.value_counts().to_dict()}; era {era.value_counts().to_dict()}")
+    p = pd.read_csv(f)
+    rows = []
+    for (feat, window), _ in p.groupby(["features", "window"], sort=False):
+        for t in TARGETS:
+            pf = bundle / f"eval_{feat}" / f"predictions_{t}.npz"
+            if not pf.exists():
+                continue
+            for split, gr in (("geo", geo), ("era", era)):
+                for r in subset_scores(pf, gr):
+                    rows.append({"features": feat, "window": window, "target": t, "split": split, **r})
+    if not rows:
+        log("biogoship split: no prediction files")
+        return
+    d = pd.DataFrame(rows)
+    d.to_csv(out_dir / "biogoship_split.csv", index=False)
+    for split in ("geo", "era"):
+        x = d[(d["split"] == split) & d["target"].isin(["clr_all", "C"])]
+        log(f"biogoship split by {split}: explained % within each group (LOCO predictions)")
+        log(x.pivot_table(index=["window", "features"], columns=["target", "group"], values="explained",
+                          sort=False).mul(100).round(2).to_string())
+    log(f"-> {out_dir / 'biogoship_split.csv'}")
+
+
 # ----------------------------------------------------------------------------- report
 def ko_comparison(bundle: Path, new: str, ref: str, target: str = "clr_all", margin: float = 0.1, min_cruises: int = 9):
     """Per KO: R^2 of `new` and `ref` (same tiles) and the cruises where new has the lower squared
@@ -420,8 +565,12 @@ def main(argv=None) -> None:
     ap.add_argument("--runs", nargs="+", default=["stage1_A", "stage1_B", "stage1_C"])
     ap.add_argument("--weights", default="final")
     ap.add_argument("--tag", default="stage1")
-    ap.add_argument("--steps", nargs="+", default=["embed", "paired", "pace", "extended", "report"],
-                    choices=["embed", "paired", "pace", "extended", "report"])
+    ap.add_argument("--steps", nargs="+", default=["embed", "paired", "split", "pace", "extended", "report"],
+                    choices=["embed", "paired", "split", "pace", "extended", "report"])
+    ap.add_argument("--no-temperature", action="store_true",
+                    help="paired: leave out the in-situ temperature sets (temperature, granite+T, <run>/e1+T, raw+T)")
+    ap.add_argument("--split-config", default="config/j5_florida_biogoship.yaml",
+                    help="split: the config whose geographic labels define seen / held-out tiles (J5)")
     ap.add_argument("--windows", nargs="+", default=["causal", "retro"], choices=["causal", "retro"])
     ap.add_argument("--pcs", type=int, default=32)
     ap.add_argument("--sets-other", nargs="+", default=["e1"],
@@ -462,7 +611,12 @@ def main(argv=None) -> None:
         embed(cfg, models, out_dir, tcfg, args.windows, ["visible", "drop"], args.batch, args.workers, args.limit,
               points=pts)
     if "paired" in args.steps:
-        paired(cfg, out_dir, args.windows, args.pcs, tuple(args.sets_other))
+        paired(cfg, out_dir, args.windows, args.pcs, tuple(args.sets_other), use_temperature=not args.no_temperature)
+    if "split" in args.steps:
+        from ..config import REPO_ROOT
+
+        sc = Path(args.split_config)
+        seen_unseen(cfg, out_dir, sc if sc.is_absolute() else REPO_ROOT / sc)
     if "pace" in args.steps:
         pace_subset(cfg, out_dir, args.windows, args.pcs)
     if "extended" in args.steps:

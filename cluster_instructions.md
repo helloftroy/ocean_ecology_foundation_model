@@ -571,6 +571,46 @@ The log starts with the anchors and sampling share per domain. Paste back `head 
 a few hundred steps: if the loader wait is far above v3_A_s1's 22.8 % (bigger index), cancel and we
 look at the loader first.
 
+*J5 round 2 (2026-12-13; after J5b 119161 ✅, P failed the rule, N dropped). Priorities:* (1) J5c, the
+evaluation of j5_A_s1 on both benchmarks, now with in-situ temperature added at the probe and a
+seen / unseen split; (2) two training runs that settle the sampling choices for a multi-region (and later
+global) model without waiting for J5c: **J5n** = J5 with natural proportions (no domain share; Florida ~14.5 %
+of draws; same phase, tiles, statistics and held-out blocks as J5, no prep) and **J5-corridors** = the
+corridor regions only (phase j5_biogoship_only, own statistics; prep first). Read together: 50/50 vs natural
+(what global sampling to use), and corridors with vs without Florida (does mixing regions help or cost each
+one). The benchmark's new feature sets (built 2026-12-13, `oefm/model/biogoship.py`):
+- paired: `temperature` (in-situ temperature spline alone), `granite+T` (32 Granite PCs + spline, the Granite
+  project's "baseline"), `<run>_e1+T` and `raw+T` (E1's first 32 PCs + spline); checks on all 1,215 tiles
+  reproduce the project's values exactly (local test: temperature 11.17 / 47.51 / 6.80, granite+T 16.60 /
+  51.22 / 13.04 for all KOs / C / A). In-situ temperature is ship data: an upper bound for what a satellite
+  SST added at the probe could give.
+- split (new step): every paired feature set's leave-one-cruise-out predictions scored within groups: J5's
+  geographic label of each benchmark tile (1,215 tiles: 700 train, 248 geo_test, 229 buffer, 38 none) and
+  cruise era (118 tiles before 2018, P18 and I09N-2016; 1,097 from 2018) -> `biogoship_split.csv`.
+```bash
+git pull
+# E1. J5c Bio-GO-SHIP: embed on the 1g slice, then score (CPU; temperature sets and the split included)
+jid=$(sbatch --parsable --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="v3_A_s1 j5_A_s1",TAG=j5,EXTRA="--batch 4" cluster/biogoship_embed.sbatch)
+sbatch --account=191001-366746 --gres=none --dependency=afterok:$jid \
+  --export=ALL,TAG=j5,STEPS="paired split extended report" cluster/biogoship_bench.sbatch
+# E2. J5c Florida: does adding the corridors cost anything in Florida? (1g slice; may wait for E1's slice)
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="v3_A_s1 j5_A_s1",TAG=stage2_j5,EXTRA="--batch 4 --windows causal retro retro1 retro3 seasonal --steps embed probes robust --robust rotate bootstrap spatial --extra-features data/eval_external/physics_v3.npz --concat v3_A_s1/e1+physics/all j5_A_s1/e1+physics/all" cluster/evaluate.sbatch
+# T1. J5n: natural proportions (4 GPUs, ~43 h; no prep)
+t1=$(sbatch --parsable --account=191001-366746 --export=ALL,OEFM_CONFIG=config/j5n_florida_biogoship.yaml,ARM=A,NAME=j5n_A_s1,OVERRIDES="data.tile_store=v3",CHAIN=1 cluster/train.sbatch)
+# T2. J5-corridors: sequences + statistics (CPU, now), then train after T1
+p=$(sbatch --parsable --account=191001-366746 --gres=none --export=ALL,OEFM_CONFIG=config/j5b_biogoship_only.yaml,STEPS="sequences normstats" cluster/prep.sbatch)
+sbatch --account=191001-366746 --dependency=afterok:$p,afterany:$t1 --export=ALL,OEFM_CONFIG=config/j5b_biogoship_only.yaml,ARM=A,NAME=j5b_A_s1,OVERRIDES="data.tile_store=v3",CHAIN=1 cluster/train.sbatch
+echo "E1 embed $jid  T1 $t1  T2 prep $p"
+```
+(If T1 hits the 48 h limit, its follow-on and T2 could both become eligible; J5 took 43.1 h, so unlikely.)
+Bring back: `eval_j5` biogoship_*.csv (incl. biogoship_split.csv) -> `eval_results/biogoship_j5/`;
+`eval_stage2_j5` CSVs -> `eval_results/stage2_j5/`; T1 / T2 training log heads (domain counts) and tails;
+`tail -40` of the T2 prep log; all job numbers. Evaluating T1 and T2 (the same two benchmarks) comes next.
+Corridors-only labels: the 12,251 corridor tiles keep exactly J5's labels; the 77 tiles that J5 gave to
+Florida (overlaps) are corridor tiles there.
+
 *J5c. Evaluate (after J5b):* the Bio-GO-SHIP benchmark (current R71 bundle) with v3_A_s1 and j5_A_s1
 together (`RUNS="v3_A_s1 j5_A_s1"`, TAG=j5, commands as J4), and the Florida stage-2 evaluation with
 j5_A_s1 added (does adding the corridors cost anything in Florida?). The comparisons to log:
@@ -2118,6 +2158,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-13 | 119161 / 119159 | J5b train j5_A_s1 ✅ 30,000 steps in 43.07 h (ended 03:40 CST Dec 13; follow-on 120048 cancelled itself): 24.8 seq/s, loader wait 11.95 % (start 44 %, settled), 26.3 GB; last 8 recon 0.41-0.69 (OLCI 0.85-1.24, PACE 0.15-1.04, MODIS 0.11-0.46, VIIRS 0.26-0.50); effective rank E1 112.2. 119159 = the leftover follow-on of the cancelled v3_A_s2 (118787): started 03:40:41 on gpu-02, failed 8 s later (rank 2 exit 1, during setup); not needed (seeds only for finished products), nothing else queued for it. Next: J5 round 2 (E1 / E2 = J5c with temperature and split, T1 = J5n natural share, T2 = corridors only) |
 | 2026-12-12 | 120053 / 120054 (L5e) | eval stage2_p ✅ (P nophys embed, then A + P with physics, --with-paces nophys, + physics/all). eDNA causal P - A: rotate -0.005, siteout +0.000 [-0.008, +0.007], blockout +0.006 [-0.000, +0.012]; P - (A + physics/all) -0.022 to -0.032 (retro3 tie +0.002 to +0.010); P - A grows with the window (retro3 +0.024 to +0.029); SFER P - A siteout -0.087, blockout -0.099 (P@nophys -0.012 / -0.034); P@nophys ~ A on eDNA (-0.015 to +0.013); P + phys - P +0.005 to +0.018. P fails the rule; RESULTS.md "P evaluation", headline 12 |
 | 2026-12-11 | 119161 (J5b head) | j5_A_s1 started 08:33 CST Dec 11: 5,974,806 anchors; biogoship 5,105,909 in 6,525 tiles, florida 868,897 in 161 tiles (v3_A_s1 had 858,365 on the same tiles: likely extra observations from the biogoship_global index phase on Florida tiles), shares 0.500 / 0.500. Step 80: 22.6 seq/s, loader wait 44 % (A_s1 run average 22.8 %), 25.8 GB; at this speed ~47 h, so the follow-on 120048 may be needed |
 | 2026-12-11 | 118884 / 119161 | train v3_P stopped at the 48 h limit at step 29,519 of 30,000 (46.97 h, 22.4 seq/s, loader wait 27.9 %, 26.9 GB; ended 08:33 CST Dec 11); lr at the cosine floor (~1.35e-6), so the checkpoint is P's final weights: evaluate it (L5e) and cancel follow-on 119360. Last 8 records (steps 29,360-29,500): recon 0.44-0.66, OLCI 0.87-1.16, PACE 0.21-0.76, MODIS 0.17-0.58, VIIRS 0.26-0.51; effective rank E1 93.8 (A 122.9). 'Mean of empty slice' warnings (data.py raw_mean over all-invalid cells) are harmless. Slurm started J5b 119161 (pending since Dec 9, dependency met) before P's follow-on 119360 (just submitted): priority, not a fault. J5b started 08:33 CST Dec 11, follow-on 120048 queued (CHAIN=0) |

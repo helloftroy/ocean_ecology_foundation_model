@@ -156,3 +156,47 @@ class TestRunStats(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(pd is None, "pandas not installed")
+class TestBenchmarkTemperatureAndSplit(unittest.TestCase):
+    def test_with_temperature_fold(self):
+        import types
+
+        from oefm.model.biogoship import plus_temperature, with_temperature
+
+        def features_fold(x, tr, te, pcs):
+            return x[tr] * 0 + 1, x[te] * 0 + 1
+
+        be = types.SimpleNamespace(features_fold=features_fold)
+        rng = np.random.default_rng(0)
+        f = pd.DataFrame(rng.normal(size=(40, 5)), index=[f"t{k}" for k in range(40)])
+        x = plus_temperature(f, pd.Series(rng.uniform(0, 30, 40), index=f.index)).to_numpy()
+        tr, te = np.arange(30), np.arange(30, 40)
+        with with_temperature(be):
+            a, b = be.features_fold(x, tr, te, 32)
+            ta, tb = be.features_fold(x[:, -1:], tr, te, 32)      # temperature alone
+        self.assertIs(be.features_fold, features_fold)          # restored
+        self.assertEqual(a.shape, (30, 5 + 10))                  # embedding part + 10 spline columns
+        np.testing.assert_array_equal(a[:, :5], 1)              # the embedding went through the original fold
+        self.assertEqual(ta.shape, (30, 10))
+        np.testing.assert_allclose(ta.sum(1), 1)                # B-spline partition of unity
+
+    def test_subset_scores_add_up(self):
+        from oefm.model.biogoship import subset_scores
+
+        rng = np.random.default_rng(1)
+        o = rng.normal(size=(50, 3))
+        q = o + rng.normal(scale=0.5, size=o.shape)
+        keys = np.array([f"x{k}" for k in range(50)])
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "p.npz"
+            np.savez(f, observed=o, predicted=q, tile_key=keys)
+            g = pd.Series(np.where(np.arange(50) < 20, "a", "b"), index=keys)
+            parts = {r["group"]: r for r in subset_scores(f, g)}
+            whole = subset_scores(f, pd.Series("all", index=keys))[0]["explained"]
+        oc = o - o.mean(0)
+        ss = {k: (oc[g.to_numpy() == k] ** 2).sum() for k in "ab"}
+        pooled = sum(parts[k]["explained"] * ss[k] for k in "ab") / sum(ss.values())
+        self.assertAlmostEqual(pooled, whole, places=10)
+        self.assertEqual(parts["a"]["tiles"], 20)
