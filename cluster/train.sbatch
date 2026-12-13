@@ -22,6 +22,26 @@
 
 set -euo pipefail
 echo "Host: $(hostname) | GPUs in use before start:"; nvidia-smi --query-gpu=index,memory.used,memory.total --format=csv,noheader || true
+# GPUs that are already full (2026-12-13: gpu-02 and gpu-03 handed out with ~80.8 GB of 81.9 GB in use; torch then
+# fails at set_device with "CUDA error: out of memory"): report who holds them, resubmit this same job
+# excluding this node (at most 3 times, GPU_RETRY), and stop before queueing a follow-on.
+busy=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | awk '$1 > 2000' | wc -l || echo 0)
+if [ "${busy:-0}" -gt 0 ]; then
+  echo "GPUs busy on $(hostname -s): ${busy} GPU(s) with > 2 GB already in use. Processes holding them:"
+  nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader || true
+  pids=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null | paste -sd, - || true)
+  [ -n "${pids}" ] && ps -o user=,pid=,etime=,args= -p "${pids}" | cut -c1-200 || true
+  tries="${GPU_RETRY:-0}"
+  if [ "${tries}" -lt 3 ]; then
+    ex="${EXCLUDE:+${EXCLUDE},}$(hostname -s)"
+    again=$(sbatch --parsable --account="${SLURM_JOB_ACCOUNT}" --exclude="${ex}" \
+            --export=ALL,EXCLUDE="${ex}",GPU_RETRY=$((tries + 1)) "${SLURM_SUBMIT_DIR:-$(pwd)}/cluster/train.sbatch")
+    echo "Resubmitted as job ${again} excluding ${ex} (retry $((tries + 1)) of 3)"
+  else
+    echo "Busy GPUs on 3 nodes in a row: not resubmitting; tell the admins"
+  fi
+  exit 1
+fi
 export OEFM_ENV="${OEFM_GPU_ENV:-/scratch/ptolemy/users/${USER}/envs/oefm_gpu}"
 source "${SLURM_SUBMIT_DIR:-$(pwd)}/cluster/env.sh"
 ARM="${ARM:?set ARM=A, B, C or D}"
