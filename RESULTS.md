@@ -60,6 +60,11 @@ Every new result goes here in the same commit as the code or job it comes from.
    C 11.63 vs 44.16) and at the level of raw reflectance (5.19; C 15.26): out of domain and without
    temperature. N1 leaves all KOs unchanged (5.19) but raises C to 24.50 and lowers the prokaryote targets;
    the new depth covariate halved A's C (23.27 pre-R71), so N1's C advantage grew (+12.9).
+12. (2026-12-12, one seed each) P (physics as encoder input) fails the fixed rule: eDNA P - A causal siteout
+   +0.000, blockout +0.006 [-0.000, +0.012]; it never beats A + physics added downstream (causal -0.022 to
+   -0.032; tie only at retro3), and it costs SFER (held-out stations / blocks -0.087 / -0.099, from the physics
+   input itself). P's eDNA gain over A grows with the window (+0.024 to +0.029 at retro3), matching the
+   downstream control there. Physics (incl. temperature) is better added at the probe (eval stage2_p).
 
 ## Stage 1 results (job 116376, 2026-11-22): arm A (masked reconstruction) leads on every measure
 Frozen final weights (step 30,000) of all three arms. CSVs on the laptop in
@@ -1141,6 +1146,84 @@ Reading:
 - Residual test: N3's gain from PISCES PO4 is never smaller than A's (eDNA siteout difference -0.0000), so
   even with the larger weight there is no sign of nutrient information in E1.
 - This closes N: N1 ~ A, N3 <= N1, retro3 worse; consistent with the decision of 2026-12-09 (N dropped).
+
+### P evaluation (L5e, jobs 120053 / 120054, eval stage2_p, 2026-12-12): physics inside the encoder does not beat physics added downstream, and costs SFER
+
+v3_A_s1 and v3_P (checkpoint at step 29,519; learning rate at the cosine floor). `v3_P/e1` = P with physics in
+its context; `v3_P/e1@nophys` = the same P with physics left out; `+physics/all` = the downstream physics
+features (sample-day and 30-day means of the 13 variables + 30-day max MLD) joined to E1. A's cells reproduce
+stage2_n1 exactly. CSVs: `eval_results/stage2_p/` (`stage2_compare.csv` causal, `stage2_compare_retro.csv`
+retro / retro1 / retro3 / seasonal). Same protocol as the N sections (family median R^2 per dataset x family x
+test year (x split), eDNA with sequencing covariates, 95 % intervals resample test years). No A seed spread
+(v3_A_s2 cancelled), so the decision rule's noise floor is not measured.
+
+**Causal window (the primary test):**
+
+| Set | Split | P | A | A + phys | P - A | P - (A + phys) | P@nophys - A | (P + phys) - P |
+|---|---|---|---|---|---|---|---|---|
+| eDNA (70 cells) | rotate | 0.322 | 0.327 | 0.347 | -0.005 [-0.012, +0.003] | -0.024 [-0.036, -0.011] | -0.015 [-0.021, -0.009] | +0.010 [+0.005, +0.015] |
+| eDNA | randfold | 0.317 | 0.318 | 0.339 | -0.001 [-0.008, +0.006] | -0.022 [-0.033, -0.011] | -0.014 [-0.021, -0.006] | +0.009 [+0.002, +0.015] |
+| eDNA | siteout | 0.253 | 0.252 | 0.285 | +0.000 [-0.008, +0.007] | -0.032 [-0.048, -0.016] | -0.003 [-0.009, +0.003] | +0.018 [+0.014, +0.023] |
+| eDNA | blockout | 0.250 | 0.243 | 0.271 | +0.006 [-0.000, +0.012] | -0.022 [-0.029, -0.014] | -0.001 [-0.007, +0.005] | +0.005 [-0.004, +0.013] |
+| fish (11) | rotate | 0.031 | 0.037 | 0.034 | -0.006 [-0.018, +0.005] | -0.003 [-0.019, +0.011] | -0.018 [-0.037, -0.004] | -0.006 [-0.015, +0.002] |
+| SFER (32) | rotate | 0.218 | 0.238 | 0.242 | -0.020 [-0.028, -0.012] | -0.024 [-0.032, -0.016] | -0.006 [-0.019, +0.004] | +0.002 [-0.003, +0.005] |
+| SFER | randfold | 0.214 | 0.236 | 0.240 | -0.022 [-0.027, -0.016] | -0.026 [-0.034, -0.016] | -0.009 [-0.030, +0.004] | +0.003 [-0.000, +0.008] |
+| SFER | siteout | 0.052 | 0.140 | 0.117 | -0.087 [-0.127, -0.046] | -0.065 [-0.093, -0.036] | -0.012 [-0.039, +0.017] | -0.001 [-0.028, +0.026] |
+| SFER | blockout | 0.092 | 0.191 | 0.188 | -0.099 [-0.144, -0.055] | -0.096 [-0.149, -0.050] | -0.034 [-0.056, -0.013] | +0.012 [-0.004, +0.030] |
+
+SFER by variable, P - A, causal (rotate / randfold / siteout / blockout): Chl -0.024 / -0.026 / -0.020 / -0.041;
+Si -0.009 / -0.005 / -0.035 / -0.017; PO4 -0.044 / -0.047 / -0.138 / -0.239; NO3 -0.005 / -0.010 / -0.157 / -0.099
+(PO4 / NO3 R^2 < 0 for every set; P's are the most negative, e.g. PO4 blockout -0.329 vs A -0.090).
+P - site_season, causal: eDNA siteout +0.285 [+0.273, +0.295], blockout +0.308 [+0.293, +0.321]; SFER siteout
++0.143 [+0.042, +0.239], blockout +0.242 [+0.167, +0.315] (A: +0.231 / +0.342).
+E3 (before pooling), P - A causal: eDNA siteout +0.013 [+0.004, +0.022], blockout +0.009 [+0.003, +0.016],
+rotate +0.007, randfold +0.007; SFER -0.018 to -0.060.
+(P + phys) - (A + phys), causal: eDNA -0.014 to -0.017 on every split; SFER -0.022 to -0.084.
+
+**Longer windows, eDNA (70 cells each):**
+
+| Window | Split | P | A | A + phys | P - A | P - (A + phys) | P@nophys - A | (P + phys) - P |
+|---|---|---|---|---|---|---|---|---|
+| retro | rotate | 0.336 | 0.327 | 0.346 | +0.010 [+0.003, +0.017] | -0.010 [-0.021, +0.003] | -0.006 [-0.011, -0.001] | +0.005 [+0.002, +0.008] |
+| retro | randfold | 0.331 | 0.321 | 0.342 | +0.010 [+0.005, +0.016] | -0.010 [-0.017, -0.001] | -0.009 [-0.014, -0.005] | +0.009 [+0.006, +0.012] |
+| retro | siteout | 0.265 | 0.253 | 0.281 | +0.012 [+0.004, +0.020] | -0.015 [-0.030, -0.001] | -0.002 [-0.007, +0.003] | +0.017 [+0.011, +0.027] |
+| retro | blockout | 0.255 | 0.237 | 0.262 | +0.018 [+0.009, +0.027] | -0.007 [-0.017, +0.004] | +0.006 [+0.000, +0.016] | +0.009 [+0.003, +0.013] |
+| retro1 | rotate | 0.325 | 0.301 | 0.342 | +0.023 [+0.018, +0.030] | -0.017 [-0.026, -0.009] | -0.002 [-0.010, +0.010] | +0.015 [+0.011, +0.020] |
+| retro1 | randfold | 0.311 | 0.289 | 0.326 | +0.021 [+0.019, +0.024] | -0.016 [-0.024, -0.008] | +0.003 [-0.004, +0.011] | +0.013 [+0.007, +0.019] |
+| retro1 | siteout | 0.265 | 0.238 | 0.276 | +0.027 [+0.013, +0.040] | -0.010 [-0.022, +0.002] | +0.010 [+0.004, +0.017] | +0.008 [-0.004, +0.016] |
+| retro1 | blockout | 0.254 | 0.220 | 0.252 | +0.033 [+0.022, +0.045] | +0.002 [-0.016, +0.018] | +0.013 [+0.010, +0.016] | +0.006 [-0.001, +0.011] |
+| retro3 | rotate | 0.331 | 0.302 | 0.320 | +0.029 [+0.013, +0.048] | +0.010 [-0.007, +0.033] | +0.004 [-0.008, +0.015] | +0.007 [+0.003, +0.012] |
+| retro3 | randfold | 0.318 | 0.292 | 0.314 | +0.025 [+0.015, +0.036] | +0.004 [-0.010, +0.017] | +0.004 [-0.003, +0.013] | +0.006 [+0.003, +0.008] |
+| retro3 | siteout | 0.253 | 0.227 | 0.250 | +0.026 [+0.016, +0.043] | +0.003 [-0.020, +0.027] | +0.005 [-0.009, +0.015] | +0.008 [-0.002, +0.018] |
+| retro3 | blockout | 0.235 | 0.211 | 0.233 | +0.024 [+0.012, +0.038] | +0.002 [-0.008, +0.012] | +0.011 [-0.008, +0.036] | +0.002 [-0.003, +0.007] |
+
+SFER, longer windows, P - A: retro -0.018 to -0.121 (siteout -0.121 [-0.165, -0.073]); retro1 -0.015 to -0.101;
+retro3 -0.011 to -0.121; P - (A + phys) -0.011 to -0.104 throughout. P@nophys - A on SFER: -0.017 to +0.004
+(except causal blockout -0.034). Fish: P - A retro -0.012, seasonal +0.007 [-0.045, +0.060].
+
+Reading:
+- **P fails the fixed decision rule on the primary test**: causal eDNA P - A siteout +0.000, blockout +0.006
+  [-0.000, +0.012]; no seed spread is needed to see that this does not clear it.
+- **Physics inside the encoder never beats physics added downstream to A** for eDNA: P - (A + phys) -0.022 to
+  -0.032 causal, -0.007 to -0.017 at retro / retro1, a tie at retro3 (+0.002 to +0.010, intervals include 0).
+  And P still gains from the downstream features (+0.005 to +0.018), so it does not use all the physics a
+  ridge on the sample-day / 30-day values gets.
+- **P's own gain over A grows with the window**: eDNA ~0 causal, +0.010 to +0.018 retro, +0.021 to +0.033
+  retro1, +0.024 to +0.029 retro3. Physics context helps most when the encoder sees a long history, but
+  A + downstream physics gets the same at every window.
+- **P costs SFER clearly**: -0.020 on held-out years and random folds, -0.087 / -0.099 on held-out stations /
+  blocks (causal), in every window; Chl too (-0.020 to -0.041). Without physics at evaluation (P@nophys) the
+  loss mostly goes away (SFER -0.006 to -0.034 causal), so the physics input itself drives it. A + downstream
+  physics also lost a little on SFER siteout (-0.022). Likely cause (not tested): the SFER stations are
+  nearshore shelf sites where 9.6 km physics cells (GLORYS / altimetry / winds) are least accurate, and P
+  builds those fields into E1 where the ridge cannot ignore them.
+- **Modality dropout worked**: without physics P's E1 is about A's (eDNA -0.015 to +0.013), so a P encoder
+  would still work where physics is missing.
+- E1's effective rank is lower for P (93.8 vs 122.9); whether that relates to the SFER cost is not tested.
+- Implication for the design (your decision): an optical-only encoder plus physics (incl. temperature)
+  added at the probe matches or beats physics in pretraining for eDNA, does less harm to SFER, and is simpler.
+  Temperature "in every model" can be met that way. For Bio-GO-SHIP (J4 / J5c), the same downstream physics
+  features on the corridor samples would test whether temperature closes the gap to Granite.
 
 ### Coastal check (a): PISCES vs measured SFER nutrients by bottom depth (2026-12-08)
 
