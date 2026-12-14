@@ -1441,7 +1441,25 @@ each:
 | 4 | Domain: encoder and input statistics fitted on Florida optics; clear open-ocean spectra sit in the tails | D4 (z-scores of Bio-GO-SHIP inputs under v3 and j5 statistics); T2 corridors-only model | D4 not run yet (login node, seconds); T2 waiting for GPUs |
 | 5 | Less optical signal to extract: open-ocean Rrs varies mostly with chlorophyll over a narrow range, while basin-scale community change follows temperature and nutrients that Rrs barely sees; Florida's coastal gradients (turbidity, CDOM, depth) are optically rich | If 1-4 leave E1 ~ raw while Granite + SST stays ahead, the residual is this; Granite + E1 concatenated in D3-style scoring would show whether E1 adds to SST | open |
 | 6 | Hard test design: leave-one-cruise-out across basins on 1,215 tiles makes each held-out cruise an extrapolation | J5 split table (seen vs unseen places) | not the main cause: the gap is there on seen and unseen tiles alike (j5 reaches 52 % of Granite on train tiles, 61 % on geo_test) |
-| 7 | Encoder concatenated with Granite: does Granite carry something E1 misses? | G-fair2 concat (Florida) | to submit |
+| 7 | Encoder concatenated with Granite: does Granite carry something E1 misses? | G-fair2 concat (Florida) | submitted (job 120422) |
+| 8 | Optics x temperature interactions: Granite was pretrained on optics and SST jointly, so a colour can mean different things in warm and cold water; E1 + T in a ridge is additive and cannot form that | Bio-GO-SHIP: ridge with E1-PC x T interaction terms (cheap), CatBoost on [E1, T] for the summary targets (C, De); Florida: G-fair2 CatBoost rows already allow interactions | to build |
+| 9 | SST as a field, not a point: Granite sees SST over the 12.6 km tile (fronts, gradients); the probe gets one value | MUR over the tile: mean, standard deviation, mean gradient magnitude (extend scripts/biogoship_sst.py; the files are already read in D2) | to build |
+| 10 | Mixing and upwelling (the physical route to nutrient regime; N1's C gain hinted at it): MLD (sample day, 30-day max), wind speed / stress curl (Ekman pumping), SLA / ADT and geostrophic flow (eddies, fronts) | Florida: per-group ablation of the downstream physics already on disk (below); Bio-GO-SHIP: these fields at the corridor samples (needs a check of what the CMEMS / CCMP downloads cover outside Florida: CMEMS was subset to the pilot domain, so probably a new point extraction) | to build |
+| 11 | Nutrient regime directly: an upper bound for what physics can proxy | Bio-GO-SHIP: GO-SHIP bottle nutrients by expocode (CCHDO, public) or a WOA monthly nutrient climatology at each sample | idea |
+
+**Physics added downstream in Florida, per assay (stage2_p robust_rotate.csv, causal, year rotation, mean of
+family medians; computed 2026-12-14).** physics/all = the 13 variables (sample day + 30-day mean) + 30-day max
+MLD; not yet split by variable group.
+
+| | physics alone | E1 (v3_A_s1) | E1 + physics | gain | raw |
+|---|---|---|---|---|---|
+| 16S | 0.204 | 0.383 | 0.403 | +0.020 | 0.178 |
+| 18S | 0.155 | 0.271 | 0.290 | +0.019 | 0.110 |
+
+16S by family, gain: nmf_k10 +0.060, pc +0.057, taxon +0.017, nmf_k20 +0.011, nmf_k15 +0.006, phyto +0.001,
+nmf_k5 -0.009. 18S: nmf_k5 +0.044, pc +0.034, nmf_k15 +0.020, nmf_k20 +0.015, phyto +0.014, nmf_k10 +0.010,
+taxon 0.000. So downstream physics does help 16S a little (mostly NMF k10 and PCs); what did not help was
+physics inside the encoder (P). Which variables carry the gain is not known yet (cause 10's Florida test).
 
 Reading order once D3 and D4 are back: if pcs 0 + SST + wider pooling brings j5 to Granite, causes 1-3
 explain it and the fix is an SST input (or downstream SST); if a gap remains and D4 shows Bio-GO-SHIP inputs in
