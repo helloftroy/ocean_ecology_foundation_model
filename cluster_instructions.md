@@ -611,6 +611,22 @@ Bring back: `eval_j5` biogoship_*.csv (incl. biogoship_split.csv) -> `eval_resul
 Corridors-only labels: the 12,251 corridor tiles keep exactly J5's labels; the 77 tiles that J5 gave to
 Florida (overlaps) are corridor tiles there.
 
+**T3. J5 at 60,000 steps (queued behind T2, 2026-12-14) ⏸ waiting for GPUs.** Question: is J5's small Florida
+cost (v3 ahead by 0.00-0.04 in G-fair and E2) step dilution? At share 0.5, J5 saw half as many Florida
+batches as v3 in 30,000 steps; 60,000 steps matches v3's Florida exposure. If the cost vanishes, it was
+dilution and longer (global) training removes it; if not, it is competition for capacity. Fresh run (not a
+resume of j5_A_s1), same config, cosine schedule over 60,000 steps; ~86 h, so CHAIN=2.
+`--dependency=singleton` keeps it from running beside any other `oefm_train` job (one full-GPU allocation at
+a time), so it starts after T2 and T2's follow-on, whichever order Slurm picks:
+```bash
+git pull
+sbatch --account=191001-366746 --dependency=singleton --exclude=ptolemy-gpu-0[2-4] \
+  --export=ALL,EXCLUDE=ptolemy-gpu-0[2-4],OEFM_CONFIG=config/j5_florida_biogoship.yaml,ARM=A,NAME=j5_A_s1_60k,OVERRIDES="data.tile_store=v3 optim.steps=60000",CHAIN=2 cluster/train.sbatch
+```
+Drop the `--exclude` / `EXCLUDE` once the admins have cleared gpu-02..04. Check the log head shows
+`overrides data.tile_store=v3 optim.steps=60000`. Cancel it (`scancel`) if T1 / T2 make it moot.
+Evaluation afterwards: E2 (Florida) and G-fair with RUNS="v3_A_s1 j5_A_s1 j5_A_s1_60k".
+
 *J5c. Evaluate (after J5b):* the Bio-GO-SHIP benchmark (current R71 bundle) with v3_A_s1 and j5_A_s1
 together (`RUNS="v3_A_s1 j5_A_s1"`, TAG=j5, commands as J4), and the Florida stage-2 evaluation with
 j5_A_s1 added (does adding the corridors cost anything in Florida?). The comparisons to log:
@@ -2244,6 +2260,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-14 | (laptop) | T3 (j5_A_s1_60k, 60,000 steps, singleton behind T2) added to the queue instructions; figure of G-fair (CatBoost, causal, paired): scripts/plot_granite_fair.py -> eval_results/granite_fair/granite_fair_bars.png (J5 labelled "Short global pilot") |
 | 2026-12-14 | (laptop) | MUR pre-2018 fetch built: scripts/mur_days.py + cluster/mur_days.sbatch (service; the 130 sample days 2011-2017 not in the archive, ~88 GB into data/raw/mur_sst_extra; not via the manifest). biogoship_sst.py now takes several --mur-dir; biogoship_sst.sbatch adds mur_sst_extra when present. |
 | 2026-12-14 | 120394 | G-fair ✅ (EMB=stage2_j5). 18S, Granite project's protocol: every E1 set beats Granite in every scheme, intervals excluding 0 (CatBoost v3 causal block 0.520 vs 0.375, cruise 0.489 vs 0.299, event date 0.553 vs 0.361); raw below Granite; v3 > j5 by 0.01-0.03. 16S: same, Granite all rows reproduces the project exactly (CatBoost 0.422 / 0.343 / 0.404); v3 causal 0.582 / 0.562 / 0.626 / 0.633 vs Granite 0.408 / 0.328 / 0.400 / 0.361 (paired). All 64 E1-vs-Granite intervals exclude 0. Files in eval_results/granite_fair/. RESULTS.md, Granite benchmark section. |
 | 2026-12-14 | 120395 / 120396 / 120397 | D1 ✅ embed (v3_A_s1, j5_A_s1; causal 1,665 of 1,800 samples with a valid 3x3 observation, retro 1,627; E1 effective rank falls with pooling: j5 causal e1 108.7, e1r2 104.0, e1r5 96.3; v3 106.3 / 101.9 / 94.8). D2 ✅ MUR SST for 1,411 of 1,800 points (all 2018-2025 points; none for 2011-2017, 389 points: archive starts 2017-11-03), SST -1.8 to 31.1 C. So the D3 table is on SST-covered (2018+) tiles only. D3 diagnose (120397) running. |
