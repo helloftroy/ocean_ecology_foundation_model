@@ -1438,14 +1438,51 @@ each:
 | 1 | Granite's SST channel: Bio-GO-SHIP targets follow temperature (T alone 8.06, above j5 7.82) and our encoder is optical only | D3: + in-situ T and + MUR SST for every set; G-fair2 (Florida): + T for Granite and ours | D3 running (120397, 2018+ tiles); G-fair2 to submit. Local (real Granite + real T, ridge, 1 repeat): in Florida T alone is weak (event date 16S 0.134, 18S 0.100) and adds little to Granite (16S 0.423 -> 0.445, 18S 0.374 -> 0.386; block +0.016 / +0.014, cruise +0.028 / +0.014). Temperature matters far less in Florida than on Bio-GO-SHIP, consistent with cause 5 |
 | 2 | The protocol's 32 PCs truncate E1 | D3: pcs 0 for E1 and Granite | D3 running. Local: Granite gains too (C 51.93 -> 53.99) |
 | 3 | Pooling scale: E1 3 x 3 cells (3.6 km) vs Granite 12.6 km | D3: e1r2 (5 x 5), e1r5 (11 x 11) | D3 running |
-| 4 | Domain: encoder and input statistics fitted on Florida optics; clear open-ocean spectra sit in the tails | D4 (z-scores of Bio-GO-SHIP inputs under v3 and j5 statistics); T2 corridors-only model | D4 not run yet (login node, seconds); T2 waiting for GPUs |
+| 4 | Domain: encoder and input statistics fitted on Florida optics; clear open-ocean spectra sit in the tails | D4 (z-scores of Bio-GO-SHIP inputs under v3 and j5 statistics); T2 corridors-only model | D4 ✅: not in the tails but squeezed into a narrow band (below); T2 waiting for GPUs |
 | 5 | Less optical signal to extract: open-ocean Rrs varies mostly with chlorophyll over a narrow range, while basin-scale community change follows temperature and nutrients that Rrs barely sees; Florida's coastal gradients (turbidity, CDOM, depth) are optically rich | If 1-4 leave E1 ~ raw while Granite + SST stays ahead, the residual is this; Granite + E1 concatenated in D3-style scoring would show whether E1 adds to SST | open |
 | 6 | Hard test design: leave-one-cruise-out across basins on 1,215 tiles makes each held-out cruise an extrapolation | J5 split table (seen vs unseen places) | not the main cause: the gap is there on seen and unseen tiles alike (j5 reaches 52 % of Granite on train tiles, 61 % on geo_test) |
 | 7 | Encoder concatenated with Granite: does Granite carry something E1 misses? | G-fair2 concat (Florida) | submitted (job 120422) |
-| 8 | Optics x temperature interactions: Granite was pretrained on optics and SST jointly, so a colour can mean different things in warm and cold water; E1 + T in a ridge is additive and cannot form that | Bio-GO-SHIP: ridge with E1-PC x T interaction terms (cheap), CatBoost on [E1, T] for the summary targets (C, De); Florida: G-fair2 CatBoost rows already allow interactions | to build |
-| 9 | SST as a field, not a point: Granite sees SST over the 12.6 km tile (fronts, gradients); the probe gets one value | MUR over the tile: mean, standard deviation, mean gradient magnitude (extend scripts/biogoship_sst.py; the files are already read in D2) | to build |
-| 10 | Mixing and upwelling (the physical route to nutrient regime; N1's C gain hinted at it): MLD (sample day, 30-day max), wind speed / stress curl (Ekman pumping), SLA / ADT and geostrophic flow (eddies, fronts) | Florida: per-group ablation of the downstream physics already on disk (below); Bio-GO-SHIP: these fields at the corridor samples (needs a check of what the CMEMS / CCMP downloads cover outside Florida: CMEMS was subset to the pilot domain, so probably a new point extraction) | to build |
+| 8 | Optics x temperature interactions: Granite was pretrained on optics and SST jointly, so a colour can mean different things in warm and cold water; E1 + T in a ridge is additive and cannot form that | Bio-GO-SHIP: ridge with E1-PC x T interaction terms (cheap), CatBoost on [E1, T] for the summary targets (C, De); Florida: G-fair2 CatBoost rows already allow interactions | built: D5 (`--steps diagnose2`, + T x PC and + SST x PC, first 10 PCs); to submit. Local test with real Granite (C / De only, fake SST field): Granite + T x PC 52.78 / 20.22 vs Granite 51.93 / 19.72 |
+| 9 | SST as a field, not a point: Granite sees SST over the 12.6 km tile (fronts, gradients); the probe gets one value | MUR over the tile: mean, standard deviation, mean gradient magnitude (scripts/biogoship_sst.py now writes sst_sd_c and sst_grad_c_per_km) | built: D5 + SSTf; to submit with the D2 rerun |
+| 10 | Mixing and upwelling (the physical route to nutrient regime; N1's C gain hinted at it): MLD (sample day, 30-day max), wind speed / stress curl (Ekman pumping), SLA / ADT and geostrophic flow (eddies, fronts) | Florida: per-group ablation of the downstream physics already on disk (below); Bio-GO-SHIP: these fields at the corridor samples (needs a check of what the CMEMS / CCMP downloads cover outside Florida: CMEMS was subset to the pilot domain, so probably a new point extraction) | Florida built: F1 (scripts/physics_groups.py, groups sst / mld / wind / ssh / cur / precip / mix / dyn / nosst); to submit. On disk: CCMP global (102 GB, 2017-11 on); CMEMS sea level, currents and GLORYS MLD are Florida subsets, so Bio-GO-SHIP needs a point extraction (after F1) |
 | 11 | Nutrient regime directly: an upper bound for what physics can proxy | Bio-GO-SHIP: GO-SHIP bottle nutrients by expocode (CCHDO, public) or a WOA monthly nutrient climatology at each sample | idea |
+
+**D4: where the inputs sit under each run's normalisation (scripts/input_zscores.py, 2026-12-14; causal
+3 x 3 Rrs stored with the J5 embeddings: Bio-GO-SHIP 1,665 samples, Florida evaluation 9,991;
+eval_results/biogoship_diag/input_zscores.csv).** Median z and spread (SD of z) per MODIS band:
+
+| band (nm) | BGS median, v3 stats | BGS median, j5 | Florida median, v3 | Florida median, j5 | BGS SD, v3 | BGS SD, j5 | Florida SD, v3 | Florida SD, j5 |
+|---|---|---|---|---|---|---|---|---|
+| 412 | 0.21 | 0.20 | -0.39 | -0.21 | 1.05 | 0.70 | 1.25 | 0.83 |
+| 443 | 0.05 | 0.19 | 0.01 | 0.15 | 0.86 | 0.67 | 1.21 | 0.94 |
+| 469 | 0.17 | 0.40 | 0.51 | 0.72 | 0.65 | 0.62 | 1.19 | 1.13 |
+| 488 | 0.26 | 0.58 | 0.96 | 1.34 | 0.47 | 0.51 | 1.17 | 1.27 |
+| 531 | -0.03 | 0.35 | 1.38 | 2.21 | 0.28 | 0.37 | 1.25 | 1.64 |
+| 547 | -0.19 | 0.15 | 1.54 | 2.47 | 0.28 | 0.38 | 1.34 | 1.81 |
+| 555 | -0.29 | 0.02 | 1.61 | 2.58 | 0.30 | 0.41 | 1.40 | 1.89 |
+| 645 | 0.07 | 0.26 | 1.26 | 1.62 | 0.36 | 0.41 | 1.17 | 1.33 |
+| 667 | -0.05 | 0.04 | 0.69 | 0.86 | 0.44 | 0.49 | 1.21 | 1.34 |
+| 678 | 0.12 | 0.18 | 0.77 | 0.89 | 0.40 | 0.49 | 1.15 | 1.27 |
+
+Share |z| > 3: Bio-GO-SHIP 0.000-0.011 in every band under both statistics; Florida evaluation samples 0.03-0.22
+(v3) and 0.01-0.45 (j5; 531-555 nm 0.38-0.45).
+
+Reading:
+- **Bio-GO-SHIP inputs are not out of range.** They sit at the centre of the normalised range (medians
+  -0.3 to +0.6) with almost nothing beyond 3 SD, under either statistics. The normalisation is not
+  clipping or saturating them, so cause 4 in its "tails" form is ruled out.
+- **But their spread is small: SD 0.28-0.5 of a unit in the green and red bands (488-678 nm)**, against
+  1.2-1.9 for the Florida evaluation samples. Clear-water spectra vary little in the bands that carry
+  turbidity, CDOM and bottom signal, so the encoder sees only small input differences between open-ocean
+  samples. This is the input-side version of cause 5 (less optical signal to extract) and fits E1 ~ raw there.
+  Blue bands (412-443 nm, the chlorophyll signal) keep more spread (SD 0.7-1.05).
+- **Florida evaluation samples sit well above the statistics' centre in the green** (median z +1.4 to +1.6
+  under v3, +2.2 to +2.6 under j5): the statistics come from all training observations, mostly offshore
+  water, while the eDNA stations are coastal and brighter. Under j5's statistics (fitted with the clear
+  corridors) 38-45 % of Florida green values are beyond 3 SD, against 14-22 % under v3. **A possible cause
+  of j5's small Florida cost**: the corridor-fitted statistics push coastal Florida spectra further into the
+  tails. T3 (60k steps) tests the other explanation (fewer Florida steps); if T3 keeps the cost, the
+  normalisation is the next suspect (for global training: statistics robust to the mix of water types).
 
 **Physics added downstream in Florida, per assay (stage2_p robust_rotate.csv, causal, year rotation, mean of
 family medians; computed 2026-12-14).** physics/all = the 13 variables (sample day + 30-day mean) + 30-day max

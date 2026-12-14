@@ -5,6 +5,8 @@ Granite's input has an SST channel, so the fair satellite-only comparison to "+ 
 daily MUR file of the sample's UTC day (else the latest of the 3 days before):
   sst_c        mean of analysed_sst over a box of +/- 6.3 km (Granite's 12.6 km tile), deg C
   sst_point_c  the nearest grid cell
+  sst_sd_c     standard deviation of SST over the box (the SST field Granite sees, not just a point)
+  sst_grad_c_per_km  mean gradient magnitude over the box, C per km (fronts)
   sst_day      the file's date
 Samples outside the archive's dates get NaN. data/raw/mur_sst covers 2017-11-03 on (pilot years);
 scripts/mur_days.py fetches the earlier sample days into data/raw/mur_sst_extra.
@@ -37,8 +39,9 @@ def mur_files(root: Path) -> dict[date, Path]:
 
 
 def box_mean(v, lats, lons, la, lo):
-    """Mean over the cells within +/- HALF_KM of (la, lo) and the nearest cell; longitude wraps at the
-    date line. v(rows, cols) -> 2-D float array with NaN where masked (land, ice)."""
+    """Mean over the cells within +/- HALF_KM of (la, lo), the nearest cell, the SD over the box and its mean
+    gradient magnitude (C or K per km); longitude wraps at the date line. v(rows, cols) -> 2-D float array
+    with NaN where masked (land, ice)."""
     dlat = HALF_KM / 110.574
     dlon = HALF_KM / (111.320 * max(np.cos(np.deg2rad(la)), 0.05))
     i0, i1 = np.searchsorted(lats, la - dlat), np.searchsorted(lats, la + dlat, side="right")
@@ -49,7 +52,16 @@ def box_mean(v, lats, lons, la, lo):
     js = np.arange(j_c - w, j_c + w + 1) % len(lons)
     block = v(slice(i0, i1), js)
     point = v(slice(i_c, i_c + 1), np.array([j_c]))[0, 0]
-    return (np.nanmean(block) if np.isfinite(block).any() else np.nan), float(point)
+    if not np.isfinite(block).any():
+        return np.nan, float(point), np.nan, np.nan
+    dy = float(abs(lats[1] - lats[0])) * 110.574
+    dx = float(abs(lons[1] - lons[0])) * 111.320 * max(np.cos(np.deg2rad(la)), 0.05)
+    grad = np.nan
+    if block.shape[0] > 1 and block.shape[1] > 1:
+        gy, gx = np.gradient(block, dy, dx)
+        g = np.hypot(gx, gy)
+        grad = float(np.nanmean(g)) if np.isfinite(g).any() else np.nan
+    return float(np.nanmean(block)), float(point), float(np.nanstd(block)), grad
 
 
 def main(argv=None) -> None:
@@ -80,7 +92,7 @@ def main(argv=None) -> None:
                 use[d] = d - timedelta(days=b)
                 break
     pts["sst_day"] = pts["day"].map(use)
-    out = np.full((len(pts), 2), np.nan)
+    out = np.full((len(pts), 4), np.nan)
     for fday, g in pts[pts["sst_day"].notna()].groupby("sst_day"):
         with xr.open_dataset(files[fday], decode_times=False) as ds:     # CF scale/offset/fill applied
             da = ds["analysed_sst"].isel(time=0)
@@ -95,13 +107,16 @@ def main(argv=None) -> None:
                 out[i] = box_mean(v, lats, lons, float(r["lat"]), float(r["lon"]))
     pts["sst_c"] = out[:, 0] - 273.15
     pts["sst_point_c"] = out[:, 1] - 273.15
+    pts["sst_sd_c"] = out[:, 2]                                  # differences: K = C
+    pts["sst_grad_c_per_km"] = out[:, 3]
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-    pts[["key", "sst_c", "sst_point_c", "sst_day"]].to_csv(args.out, index=False)
+    pts[["key", "sst_c", "sst_point_c", "sst_sd_c", "sst_grad_c_per_km", "sst_day"]].to_csv(args.out, index=False)
     yr = pd.to_datetime(pts["day"]).dt.year
     print(pd.DataFrame({"points": yr.value_counts(), "with_sst": yr[pts["sst_c"].notna()].value_counts()})
           .fillna(0).astype(int).sort_index().to_string())
     print(f"with SST {int(pts['sst_c'].notna().sum()):,} of {len(pts):,}; SST {np.nanmin(pts['sst_c']):.1f} to "
-          f"{np.nanmax(pts['sst_c']):.1f} C -> {args.out}")
+          f"{np.nanmax(pts['sst_c']):.1f} C; box SD median {np.nanmedian(pts['sst_sd_c']):.3f} C, gradient median "
+          f"{np.nanmedian(pts['sst_grad_c_per_km']):.4f} C/km -> {args.out}")
 
 
 if __name__ == "__main__":

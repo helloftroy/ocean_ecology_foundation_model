@@ -138,24 +138,36 @@ class with_temperature:
     """Within this block, benchmark_eval's features_fold treats the LAST column as in-situ temperature: the
     other columns go through the usual protocol (standardise -> PCA -> first pcs -> standardise) and the
     temperature becomes a cubic spline (8 knots, linear extrapolation) of its standardised value, appended.
-    This is the Granite project's "P32 + T~" baseline (main_model.py); with no other columns it is "T~" alone."""
+    This is the Granite project's "P32 + T~" baseline (main_model.py); with no other columns it is "T~" alone.
+    Options (diagnose2): n_lin > 0 = the n_lin columns before the temperature are extra covariates, standardised
+    and appended linearly (SST field: tile SD, gradient); interact > 0 = also the products of the first
+    `interact` processed embedding columns (the leading PCs at pcs 32) with standardised temperature, all
+    fitted inside the fold (optics x temperature interactions a ridge cannot form from additive terms)."""
 
-    def __init__(self, be):
+    def __init__(self, be, n_lin: int = 0, interact: int = 0):
         self.be, self.orig = be, be.features_fold
+        self.n_lin, self.interact = n_lin, interact
 
     def __enter__(self):
         from sklearn.preprocessing import SplineTransformer, StandardScaler
 
-        orig = self.orig
+        orig, n_lin, inter = self.orig, self.n_lin, self.interact
 
         def fold(x, tr, te, pcs):
-            e, t = x[:, :-1], x[:, -1:]
+            e, lin, t = x[:, :x.shape[1] - 1 - n_lin], x[:, x.shape[1] - 1 - n_lin:-1], x[:, -1:]
             s = StandardScaler().fit(t[tr])
-            sp = SplineTransformer(n_knots=8, degree=3, extrapolation="linear").fit(s.transform(t[tr]))
-            ta, tb = sp.transform(s.transform(t[tr])), sp.transform(s.transform(t[te]))
+            za, zb = s.transform(t[tr]), s.transform(t[te])
+            sp = SplineTransformer(n_knots=8, degree=3, extrapolation="linear").fit(za)
+            ta, tb = sp.transform(za), sp.transform(zb)
+            if n_lin:
+                sl = StandardScaler().fit(lin[tr])
+                ta, tb = np.hstack([ta, sl.transform(lin[tr])]), np.hstack([tb, sl.transform(lin[te])])
             if e.shape[1] == 0:
                 return ta, tb
             a, b = orig(e, tr, te, pcs)
+            if inter:
+                k = min(inter, a.shape[1])
+                ta, tb = np.hstack([ta, a[:, :k] * za]), np.hstack([tb, b[:, :k] * zb])
             return np.hstack([a, ta]), np.hstack([b, tb])
 
         self.be.features_fold = fold
@@ -319,6 +331,75 @@ def diagnose(cfg, out_dir: Path, windows, sst_file: Path, log=print) -> None:
     d.to_csv(out_dir / "biogoship_diagnose.csv", index=False)
     log(f"-> {out_dir / 'biogoship_diagnose.csv'}")
     log("Bio-GO-SHIP diagnose: explained % of non-technical variance")
+    log(d.pivot_table(index=["window", "feature_set"], columns="target", values="explained_of_nontechnical",
+                      sort=False)[TARGETS].mul(100).round(2).to_string())
+
+
+DIAG2_SETS = ("granite", "raw", "j5_A_s1/e1", "j5_A_s1/e1r5", "v3_A_s1/e1")
+
+
+def diagnose2(cfg, out_dir: Path, windows, sst_file: Path, interact: int = 10, log=print) -> None:
+    """Follow-up to diagnose (tracker causes 8 and 9), on the same common tiles, at the protocol's 32 PCs:
+      +TxPC / +SSTxPC  temperature (or SST) spline plus the products of the first `interact` PCs with it
+                       (optics x temperature interactions; Granite learned optics and SST jointly)
+      +SSTf            SST spline plus the SST field over the 12.6 km box: SD and mean gradient magnitude
+      +SSTfxPC         both
+    for Granite, raw and the DIAG2_SETS embeddings present. -> biogoship_diagnose2.csv"""
+    import re
+
+    import pandas as pd
+
+    bundle = bundle_dir(cfg)
+    be = load_bench(bundle)
+    samples = sample_points(bundle)
+    tiles = pd.read_csv(bundle / "tiles.csv", index_col="tile_key")
+    members = {tk: str(v).split(";") for tk, v in tiles["sample_keys"].items()}
+    temp = tiles["temperature_c"]
+    sv = pd.read_csv(sst_file).set_index("key")
+    if not {"sst_sd_c", "sst_grad_c_per_km"} <= set(sv.columns):
+        raise SystemExit(f"{sst_file} has no SST field columns: rerun scripts/biogoship_sst.py (2026-12-14 or later)")
+    sf = tile_features(samples, members, sv[["sst_c", "sst_sd_c", "sst_grad_c_per_km"]]).reindex(tiles.index)
+    sf.columns = ["sst", "sd", "grad"]
+    gran = be.load_features(bundle / "granite" / "tile_embeddings.npy", tiles)
+    res = []
+    for window in windows:
+        feats = sample_features(out_dir, window, "visible")
+        if not feats:
+            log(f"diagnose2 {window}: no embeddings_{window}_visible.npz")
+            continue
+        tf = {n: tile_features(samples, members, f).reindex(tiles.index) for n, f in feats.items()
+              if n == "raw" or (re.search(r"/e1(r\d+)?$", n) and n in DIAG2_SETS)}
+        keep = set(tiles.index[temp.notna()]) & set(sf.index[sf.notna().all(1)])
+        for f in tf.values():
+            keep &= set(f.index[f.notna().all(1)])
+        log(f"diagnose2 {window}: {len(keep):,} tiles with every set ({', '.join(tf)}), temperature and the SST field")
+
+        def cat(f, *cols):
+            out = f.copy()
+            out.columns = [str(c) for c in out.columns]
+            for i, c in enumerate(cols):
+                out[f"_c{i}"] = c.reindex(out.index).to_numpy(float)
+            return out
+
+        runs = [("sst_field", cat(pd.DataFrame(index=tiles.index), sf["sd"], sf["grad"], sf["sst"]), 2, 0)]
+        for name, f in [("granite", gran)] + [(n.replace("/", "_"), f) for n, f in tf.items()]:
+            runs += [(f"{name}+TxPC", cat(f, temp), 0, interact),
+                     (f"{name}+SSTxPC", cat(f, sf["sst"]), 0, interact),
+                     (f"{name}+SSTf", cat(f, sf["sd"], sf["grad"], sf["sst"]), 2, 0),
+                     (f"{name}+SSTfxPC", cat(f, sf["sd"], sf["grad"], sf["sst"]), 2, interact)]
+        for rname, f, n_lin, inter in runs:
+            full = f"{rname}_{window}"
+            log(f"diagnose2 {full}")
+            with with_temperature(be, n_lin=n_lin, interact=inter):
+                part = be.run(bundle, f, full, TARGETS, 32, keep)
+            part["window"], part["pcs"], part["set"], part["feature_set"] = window, 32, "diagnose2", rname
+            res.append(part)
+    if not res:
+        return
+    d = pd.concat(res)
+    d.to_csv(out_dir / "biogoship_diagnose2.csv", index=False)
+    log(f"-> {out_dir / 'biogoship_diagnose2.csv'}")
+    log("Bio-GO-SHIP diagnose2: explained % of non-technical variance")
     log(d.pivot_table(index=["window", "feature_set"], columns="target", values="explained_of_nontechnical",
                       sort=False)[TARGETS].mul(100).round(2).to_string())
 
@@ -642,7 +723,7 @@ def main(argv=None) -> None:
     ap.add_argument("--weights", default="final")
     ap.add_argument("--tag", default="stage1")
     ap.add_argument("--steps", nargs="+", default=["embed", "paired", "split", "pace", "extended", "report"],
-                    choices=["embed", "paired", "split", "pace", "extended", "report", "diagnose"])
+                    choices=["embed", "paired", "split", "pace", "extended", "report", "diagnose", "diagnose2"])
     ap.add_argument("--no-temperature", action="store_true",
                     help="paired: leave out the in-situ temperature sets (temperature, granite+T, <run>/e1+T, raw+T)")
     ap.add_argument("--split-config", default="config/j5_florida_biogoship.yaml",
@@ -709,6 +790,9 @@ def main(argv=None) -> None:
     if "diagnose" in args.steps:
         sf = Path(args.sst_file) if args.sst_file else cfg.data_root / "eval_external" / "biogoship_sst.csv"
         diagnose(cfg, out_dir, args.windows, sf)
+    if "diagnose2" in args.steps:
+        sf = Path(args.sst_file) if args.sst_file else cfg.data_root / "eval_external" / "biogoship_sst.csv"
+        diagnose2(cfg, out_dir, args.windows, sf)
     if "report" in args.steps:
         report(cfg, out_dir)
 
