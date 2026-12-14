@@ -668,6 +668,40 @@ Mean over the 7 eDNA families (nmf_k5/10/15/20, pc, phyto, taxon), retro3 window
   paired rows; J5 labelled "Short global pilot"); event-date-only version for showing people: `granite_fair_eventdate.png`
   (16S 0.63 / 0.61 / 0.40 / 0.32, 18S 0.55 / 0.54 / 0.36 / 0.26 for v3 / j5 / Granite / raw). Open question it raised: is j5's small Florida cost step
   dilution? Test T3 (j5 at 60,000 steps) is queued behind T2 (cluster_instructions.md).
+
+  **G-fair2: temperature and Granite + ours (job 120422, 2026-12-14; eval_results/granite_fair_tc/).** Same
+  protocol, causal, paired rows that also have in-situ CTD temperature (T as a cubic in standardised T).
+  Mean over components of the pooled OOF R^2, block / cruise / event date / 2024:
+
+  | | 16S CatBoost | 16S ridge | 18S CatBoost | 18S ridge |
+  |---|---|---|---|---|
+  | T alone | 0.152 / 0.088 / 0.130 / 0.114 | 0.140 / 0.135 / 0.149 / 0.147 | 0.106 / 0.063 / 0.090 / -1.344 | 0.112 / 0.088 / 0.110 / -1.309 |
+  | Granite | 0.403 / 0.328 / 0.399 / 0.372 | 0.453 / 0.369 / 0.423 / 0.301 | 0.368 / 0.298 / 0.360 / -0.850 | 0.391 / 0.338 / 0.368 / -1.095 |
+  | Granite + T | 0.429 / 0.345 / 0.420 / 0.389 | 0.481 / 0.408 / 0.455 / 0.351 | 0.395 / 0.316 / 0.378 / -0.947 | 0.411 / 0.352 / 0.386 / -1.244 |
+  | v3 E1 | 0.585 / 0.561 / 0.627 / 0.633 | 0.577 / 0.573 / 0.629 / 0.606 | 0.517 / 0.487 / 0.549 / -0.049 | 0.489 / 0.492 / 0.541 / 0.048 |
+  | v3 E1 + T | 0.595 / 0.579 / 0.647 / 0.663 | 0.603 / 0.602 / 0.650 / 0.627 | 0.540 / 0.504 / 0.571 / -0.112 | 0.510 / 0.514 / 0.560 / 0.072 |
+  | Granite + v3 E1 | 0.590 / 0.560 / 0.627 / 0.610 | 0.594 / 0.574 / 0.635 / 0.593 | 0.533 / 0.483 / 0.552 / -0.198 | 0.514 / 0.500 / 0.548 / -0.065 |
+  | j5 E1 | 0.559 / 0.554 / 0.614 / 0.601 | 0.568 / 0.566 / 0.615 / 0.603 | 0.492 / 0.464 / 0.537 / -0.152 | 0.470 / 0.467 / 0.520 / -0.124 |
+  | j5 E1 + T | 0.601 / 0.571 / 0.638 / 0.630 | 0.598 / 0.600 / 0.645 / 0.646 | 0.531 / 0.501 / 0.572 / -0.077 | 0.490 / 0.492 / 0.541 / -0.048 |
+  | Granite + j5 E1 | 0.583 / 0.545 / 0.620 / 0.599 | 0.593 / 0.566 / 0.627 / 0.600 | 0.512 / 0.469 / 0.544 / -0.201 | 0.499 / 0.482 / 0.535 / -0.132 |
+  | raw | 0.289 / 0.272 / 0.317 / 0.300 | 0.307 / 0.290 / 0.319 / 0.298 | 0.246 / 0.225 / 0.263 / -0.760 | 0.256 / 0.226 / 0.263 / -1.117 |
+
+  Paired differences (95 % cluster bootstrap; block / cruise / event date; full table in compare.csv):
+  - Gain from T: Granite +0.017 to +0.039 (16S), +0.014 to +0.027 (18S), all intervals above 0; v3 +0.010
+    to +0.026 (16S), +0.017 to +0.023 (18S); j5 +0.017 to +0.041 / +0.020 to +0.039. About the same size
+    for both encoders, and the same under CatBoost (which can form T x optics interactions) as under ridge.
+  - Ours + T vs Granite + T: v3 +0.099 to +0.234 (CatBoost 16S +0.166 / +0.234 / +0.228; 18S +0.145 /
+    +0.188 / +0.194), j5 +0.080 to +0.226; every interval excludes 0 (2024 too).
+  - Granite added to ours: on 12.6 km blocks a little (v3 +0.005 [-0.002, +0.013] 16S CatBoost, +0.018
+    ridge; 18S +0.016 / +0.025; j5 +0.020 to +0.029), across cruises and event dates ~0 (-0.009 to +0.015,
+    intervals include 0), in 2024 slightly negative (18S -0.008 to -0.148). The block-only gain is about the
+    size of T's and smaller than T's on 16S CatBoost, i.e. Granite's extra over E1 behaves like temperature.
+
+  Reading: in Florida, temperature is a small add-on (+0.01 to +0.04) for both encoders, interactions do not
+  change that, and Granite holds almost nothing E1 lacks. The Florida lead over Granite is unchanged with T on
+  both sides. So Florida cannot explain the Bio-GO-SHIP gap; it points to what differs there: temperature
+  explaining much more of the open-ocean targets (T alone 8.06 vs j5 7.82 on Bio-GO-SHIP; T alone 0.09-0.15
+  vs E1 0.49-0.65 in Florida) and low optical variation (D4).
 - Conclusion: the benchmark gives no reason to stop this training. Remaining caveat: Granite is
   scored on its own tile choice (whole 12.6 km tile mean-pooled); a sample-centred re-extraction is
   the last fairness step, unlikely to close a 0.1 gap.
@@ -1435,13 +1469,13 @@ each:
 
 | # | Candidate cause | Test | Status |
 |---|---|---|---|
-| 1 | Granite's SST channel: Bio-GO-SHIP targets follow temperature (T alone 8.06, above j5 7.82) and our encoder is optical only | D3: + in-situ T and + MUR SST for every set; G-fair2 (Florida): + T for Granite and ours | D3 running (120397, 2018+ tiles); G-fair2 to submit. Local (real Granite + real T, ridge, 1 repeat): in Florida T alone is weak (event date 16S 0.134, 18S 0.100) and adds little to Granite (16S 0.423 -> 0.445, 18S 0.374 -> 0.386; block +0.016 / +0.014, cruise +0.028 / +0.014). Temperature matters far less in Florida than on Bio-GO-SHIP, consistent with cause 5 |
+| 1 | Granite's SST channel: Bio-GO-SHIP targets follow temperature (T alone 8.06, above j5 7.82) and our encoder is optical only | D3: + in-situ T and + MUR SST for every set; G-fair2 (Florida): + T for Granite and ours | D3 running (120397, 2018+ tiles); G-fair2 ✅ (120422): T adds +0.01 to +0.04 to Granite and to ours alike, CatBoost or ridge; ours + T beats Granite + T by +0.08 to +0.23. Local test earlier (ridge, 1 repeat): in Florida T alone is weak (event date 16S 0.134, 18S 0.100) and adds little to Granite (16S 0.423 -> 0.445, 18S 0.374 -> 0.386; block +0.016 / +0.014, cruise +0.028 / +0.014). Temperature matters far less in Florida than on Bio-GO-SHIP, consistent with cause 5 |
 | 2 | The protocol's 32 PCs truncate E1 | D3: pcs 0 for E1 and Granite | D3 running. Local: Granite gains too (C 51.93 -> 53.99) |
 | 3 | Pooling scale: E1 3 x 3 cells (3.6 km) vs Granite 12.6 km | D3: e1r2 (5 x 5), e1r5 (11 x 11) | D3 running |
 | 4 | Domain: encoder and input statistics fitted on Florida optics; clear open-ocean spectra sit in the tails | D4 (z-scores of Bio-GO-SHIP inputs under v3 and j5 statistics); T2 corridors-only model | D4 ✅: not in the tails but squeezed into a narrow band (below); T2 waiting for GPUs |
 | 5 | Less optical signal to extract: open-ocean Rrs varies mostly with chlorophyll over a narrow range, while basin-scale community change follows temperature and nutrients that Rrs barely sees; Florida's coastal gradients (turbidity, CDOM, depth) are optically rich | If 1-4 leave E1 ~ raw while Granite + SST stays ahead, the residual is this; Granite + E1 concatenated in D3-style scoring would show whether E1 adds to SST | open |
 | 6 | Hard test design: leave-one-cruise-out across basins on 1,215 tiles makes each held-out cruise an extrapolation | J5 split table (seen vs unseen places) | not the main cause: the gap is there on seen and unseen tiles alike (j5 reaches 52 % of Granite on train tiles, 61 % on geo_test) |
-| 7 | Encoder concatenated with Granite: does Granite carry something E1 misses? | G-fair2 concat (Florida) | submitted (job 120422) |
+| 7 | Encoder concatenated with Granite: does Granite carry something E1 misses? | G-fair2 concat (Florida) | ✅ (120422): little. + Granite helps only on 12.6 km blocks (+0.005 to +0.029), ~0 across cruises / event dates, about the size of T's gain: Granite's extra over E1 looks like temperature. Bio-GO-SHIP version still open (D5 does not include it) |
 | 8 | Optics x temperature interactions: Granite was pretrained on optics and SST jointly, so a colour can mean different things in warm and cold water; E1 + T in a ridge is additive and cannot form that | Bio-GO-SHIP: ridge with E1-PC x T interaction terms (cheap), CatBoost on [E1, T] for the summary targets (C, De); Florida: G-fair2 CatBoost rows already allow interactions | built: D5 (`--steps diagnose2`, + T x PC and + SST x PC, first 10 PCs); to submit. Local test with real Granite (C / De only, fake SST field): Granite + T x PC 52.78 / 20.22 vs Granite 51.93 / 19.72 |
 | 9 | SST as a field, not a point: Granite sees SST over the 12.6 km tile (fronts, gradients); the probe gets one value | MUR over the tile: mean, standard deviation, mean gradient magnitude (scripts/biogoship_sst.py now writes sst_sd_c and sst_grad_c_per_km) | built: D5 + SSTf; to submit with the D2 rerun |
 | 10 | Mixing and upwelling (the physical route to nutrient regime; N1's C gain hinted at it): MLD (sample day, 30-day max), wind speed / stress curl (Ekman pumping), SLA / ADT and geostrophic flow (eddies, fronts) | Florida: per-group ablation of the downstream physics already on disk (below); Bio-GO-SHIP: these fields at the corridor samples (needs a check of what the CMEMS / CCMP downloads cover outside Florida: CMEMS was subset to the pilot domain, so probably a new point extraction) | Florida built: F1 (scripts/physics_groups.py, groups sst / mld / wind / ssh / cur / precip / mix / dyn / nosst); to submit. On disk: CCMP global (102 GB, 2017-11 on); CMEMS sea level, currents and GLORYS MLD are Florida subsets, so Bio-GO-SHIP needs a point extraction (after F1) |
