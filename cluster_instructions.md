@@ -1013,7 +1013,7 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## MUR pre-2018 + D5 (interactions, SST field) on Bio-GO-SHIP, and F1 (Florida physics groups) (2026-12-14) ▶️
+## MUR pre-2018 + D5 (interactions, SST field) on Bio-GO-SHIP, and F1 (Florida physics groups) (2026-12-14) ▶️ submitted (120425-120429)
 
 Replaces the earlier MUR-only chain (not submitted). All CPU / service; nothing waits for the GPUs.
 
@@ -1034,6 +1034,7 @@ d=$(sbatch --parsable --account=191001-366746 --gres=none --dependency=afterok:$
   --export=ALL,TAG=j5pool,STEPS="diagnose diagnose2" cluster/biogoship_bench.sbatch)
 echo "MUR $m  SST $s  copy $c  diagnose $d"
 ```
+Submitted 2026-12-14: MUR 120425 ✅ (130 downloaded, 0 missing), SST 120426 ✅ (1,800 of 1,800), copy 120427, diagnose 120428.
 (The SST rerun overwrites biogoship_sst.csv while 120397 may still run; it read the file at its start.)
 Paste back: the MUR log's last lines ("done: N downloaded, M missing"), the SST coverage table and its last
 line (box SD / gradient medians), the end of the diagnose log (both tables). Copy `biogoship_diagnose.csv`,
@@ -1050,6 +1051,8 @@ year rotation and the spatial splits), next to physics/all.
 sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --job-name=oefm_physgroups \
   --export=ALL,RUNS="v3_A_s1",TAG=physgroups,EXTRA="--embeddings-from stage2_j5 --windows causal --steps probes robust --robust rotate spatial --extra-features data/eval_external/physics_v3.npz data/eval_external/physics_groups_v3.npz --concat v3_A_s1/e1+physics/all v3_A_s1/e1+phys/sst v3_A_s1/e1+phys/mld v3_A_s1/e1+phys/wind v3_A_s1/e1+phys/ssh v3_A_s1/e1+phys/cur v3_A_s1/e1+phys/precip v3_A_s1/e1+phys/mix v3_A_s1/e1+phys/dyn v3_A_s1/e1+phys/nosst" cluster/evaluate.sbatch
 ```
+Submitted 2026-12-14: job 120429.
+
 Paste back: the physics_groups output and the log tail. Copy `data/runs/eval_physgroups/*.csv` to
 `eval_results/physgroups/`.
 If F1 shows the mixing / SSH groups matter, the Bio-GO-SHIP version needs those fields at the corridor
@@ -2309,6 +2312,8 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-14 | 120431 / 120432 | T1 j5n_A_s1 resubmitted as 120431, running (GPUs free again). T2 j5b_A_s1 resubmitted as 120432 (afterok prep, afterany 120431, CHAIN=1). T3 (j5_A_s1_60k, singleton) still to submit. Check that 120376 / 120378 are gone (no duplicate T1 / T2) |
+| 2026-12-14 | 120425-120429 | MUR pre-2018 120425 ✅: 130 days downloaded, 0 missing (archive now 3,420 days, 2011-09-29 to 2026-11-11). SST rerun 120426 ✅: SST for 1,800 of 1,800 points (every year), -1.8 to 31.5 C; tile-box SD median 0.059 C, gradient median 0.0183 C/km. 120427 copy of D3's 2018+ table, 120428 diagnose + diagnose2 on all tiles, 120429 F1 Florida physics groups (CPU) |
 | 2026-12-14 | (login node) | D4 ✅ input z-scores: Bio-GO-SHIP inputs sit in the centre of the range (|z| > 3 for <= 1.1 %) but with a narrow spread (SD 0.28-0.5 at 488-678 nm vs Florida 1.2-1.9); Florida eDNA samples sit high in the green, 38-45 % beyond 3 SD under j5's statistics (14-22 % under v3). RESULTS.md, J5 tracker. Built: diagnose2 (D5: T x PC / SST x PC interactions, SST field SD + gradient), biogoship_sst.py field columns, scripts/physics_groups.py (F1). Physics on disk: CCMP global (102G), CMEMS sea level / currents / GLORYS MLD Florida subsets |
 | 2026-12-14 | 120422 | G-fair2 submitted (EMB=stage2_j5, SUFFIX=_tc, causal, --extras temperature concat). D4 does not depend on D3 (it reads the J5 embeddings from 120283 and the normstats files); run it on the login node any time |
 | 2026-12-14 | (laptop) | G-fair2 built: granite_fair.py `--extras temperature concat` (T as a cubic in standardised T: the 8-knot uniform spline made ridge blow up on rare cold samples, T-alone event-date R^2 -1.8 / -4.8 vs 0.13 / 0.10), compare.csv `ref` column, granite_fair.sbatch SUFFIX; inputs rebuilt with in-situ temperature. RESULTS.md: tracker "Why is Bio-GO-SHIP so much worse than Florida?" (7 candidate causes, tests, status) |
