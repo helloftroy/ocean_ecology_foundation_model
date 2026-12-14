@@ -665,7 +665,8 @@ Mean over the 7 eDNA families (nmf_k5/10/15/20, pc, phyto, taxon), retro3 window
   one (16S ridge 2024 causal, j5 0.618 vs v3 0.594), by 0.00-0.04 outside the 18S 2024 cell. Raw Rrs is
   below Granite everywhere except the 2024 cells, where it ties, so the gain comes from the encoder.
   Figure: `eval_results/granite_fair/granite_fair_bars.png` (scripts/plot_granite_fair.py; CatBoost, causal,
-  paired rows; J5 labelled "Short global pilot"). Open question it raised: is j5's small Florida cost step
+  paired rows; J5 labelled "Short global pilot"); event-date-only version for showing people: `granite_fair_eventdate.png`
+  (16S 0.63 / 0.61 / 0.40 / 0.32, 18S 0.55 / 0.54 / 0.36 / 0.26 for v3 / j5 / Granite / raw). Open question it raised: is j5's small Florida cost step
   dilution? Test T3 (j5 at 60,000 steps) is queued behind T2 (cluster_instructions.md).
 - Conclusion: the benchmark gives no reason to stop this training. Remaining caveat: Granite is
   scored on its own tile choice (whole 12.6 km tile mean-pooled); a sample-centred re-extraction is
