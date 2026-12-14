@@ -65,6 +65,13 @@ Every new result goes here in the same commit as the code or job it comes from.
    -0.032; tie only at retro3), and it costs SFER (held-out stations / blocks -0.087 / -0.099, from the physics
    input itself). P's eDNA gain over A grows with the window (+0.024 to +0.029 at retro3), matching the
    downstream control there. Physics (incl. temperature) is better added at the probe (eval stage2_p).
+13. (2026-12-14, one seed each) J5 (Florida + Bio-GO-SHIP corridors, share 0.5) raises Bio-GO-SHIP skill:
+   all KOs 5.13 -> 7.82, C 11.63 -> 27.15 (causal), and the gain holds on held-out blocks (geo_test 9.55 vs
+   5.47). It stays below Granite (13.99 / 44.16) and below temperature alone on C (39.07); with temperature
+   at the probe j5 (11.66) is below raw + T (12.34). Florida cost: eDNA causal -0.003 to -0.013, all in 18S
+   (-0.013 to -0.021); -0.021 to -0.025 at retro3; SFER ties (eval stage2_j5, biogoship_j5).
+   Open (2026-12-14): our Florida Granite R^2 (0.25 family mean) is lower than the Granite project's (~0.40);
+   different targets, split and metric, see the Granite benchmark section; a like-for-like rerun is planned.
 
 ## Stage 1 results (job 116376, 2026-11-22): arm A (masked reconstruction) leads on every measure
 Frozen final weights (step 30,000) of all three arms. CSVs on the laptop in
@@ -562,6 +569,16 @@ Mean over the 7 eDNA families (nmf_k5/10/15/20, pc, phyto, taxon), retro3 window
   causal cells (1.1 % of all 280), mean A - Granite +0.1444, years 95 % [+0.1240, +0.1683]; strict
   11.4 % (13.2 %), +0.0757 [+0.0609, +0.0846]. Largest strict gaps 16S nmf_k10 +0.140, 16S pc +0.114,
   18S nmf_k5 +0.109; smallest 18S taxon +0.014, 16S phyto +0.028.
+- **Why this is lower than the Granite project's ~0.40 (pinned 2026-12-14; to fix before any paper claim).**
+  Same samples, different test. (1) Targets: here NMF k5/10/15/20 + pc / phyto / taxon families, NMF fitted
+  on training samples (< 2024) only; there 16S k7 / 18S k8 fitted on all 1,207 samples. Our 7-family mean
+  includes the hard families (taxon, pc). (2) Split: here train < 2024, test 2024 (183 samples, 4 cruises)
+  or the year rotation; there 5-fold pooled out-of-fold over all years (event-date, cruise or 12.6 km block
+  groups). (3) Metric: here the median test R^2 per family; there the mean of pooled OOF R^2 per component
+  (Granite only: 16S 0.404 event-date / 0.343 cruise / 0.422 block; 18S 0.358 / 0.296 / 0.379;
+  multimodal_granite/sensitivity/README.md). (4) Covariates: here sequencing platform and depth; check what
+  the Granite-only model there had. Fair test: score Granite and our E1 on the Granite project's own targets
+  (Hellinger NMF k7 / k8) and its exact folds and metric, and on our split, with the same covariates.
 - Conclusion: the benchmark gives no reason to stop this training. Remaining caveat: Granite is
   scored on its own tile choice (whole 12.6 km tile mean-pooled); a sample-centred re-extraction is
   the last fairness step, unlikely to close a 0.1 gap.
@@ -1225,6 +1242,89 @@ Reading:
   added at the probe matches or beats physics in pretraining for eDNA, does less harm to SFER, and is simpler.
   Temperature "in every model" can be met that way. For Bio-GO-SHIP (J4 / J5c), the same downstream physics
   features on the corridor samples would test whether temperature closes the gap to Granite.
+
+### J5 (Florida + Bio-GO-SHIP corridors, share 0.5) evaluation (E1 jobs 120283 / 120284, E2 job 120285, 2026-12-14): corridor training doubles the Bio-GO-SHIP skill at a small Florida 18S cost; still below Granite and temperature
+
+One seed each (j5_A_s1 vs v3_A_s1, both arm A, 30,000 steps, no physics). CSVs in
+`eval_results/biogoship_j5/` (paired, split, extended) and `eval_results/stage2_j5/` (probes, robust,
+`stage2_compare.csv`).
+
+**Bio-GO-SHIP, paired (R71 bundle; % of non-technical variance; causal 1,162 tiles, retro 1,160; B / De
+1,116).** Checks on all 1,215 tiles reproduce the Granite project exactly: Granite 16.86 / C 51.87;
+temperature alone 11.17 / 47.51 (B 8.07 and De 19.94 vs 8.13 / 20.02, within the bundle tolerance);
+Granite + T 16.60 / 51.22.
+
+| set (causal) | all KOs | C | D | A | Dp | B | De |
+|---|---|---|---|---|---|---|---|
+| Granite | 13.99 | 44.16 | 11.63 | 10.70 | 13.17 | 9.55 | 18.08 |
+| Granite + T | 13.80 | 43.07 | 11.38 | 10.77 | 13.18 | 9.44 | 18.13 |
+| temperature alone | 8.06 | 39.07 | 3.79 | 4.20 | 4.07 | 7.30 | 18.57 |
+| raw | 5.19 | 15.26 | 6.05 | 2.83 | 4.57 | 3.86 | 8.79 |
+| raw + T | 12.34 | 39.39 | 9.91 | 8.23 | 10.71 | 8.90 | 20.35 |
+| v3 E1 | 5.13 | 11.63 | 4.19 | 3.41 | 3.26 | 4.05 | 11.09 |
+| v3 E1 (pcs 0) | 6.40 | 16.96 | 5.36 | 3.51 | 3.47 | 5.28 | 12.64 |
+| v3 E1 + T | 9.64 | 34.30 | 6.26 | 6.41 | 6.04 | 7.46 | 19.20 |
+| **j5 E1** | **7.82** | **27.15** | 6.58 | 4.28 | 4.25 | 5.64 | 15.75 |
+| j5 E3 | 8.62 | 25.10 | 7.42 | 5.23 | 5.39 | 5.77 | 15.96 |
+| j5 E1 (pcs 0) | 9.35 | 29.58 | 8.24 | 5.52 | 5.93 | 7.23 | 17.57 |
+| j5 E1 + T | 11.66 | 39.56 | 8.47 | 8.19 | 9.40 | 7.62 | 19.69 |
+
+Retro window: Granite 14.51 / C 45.19; v3 E1 7.06 / 21.94; j5 E1 8.08 / 27.82 (pcs 0 10.15 / 29.06);
+v3 E1 + T 12.37 / 40.91; j5 E1 + T 13.00 / 39.86; raw + T 11.24 / 38.49; temperature 8.60 / 40.15.
+Extended set (causal 1,628 tiles): j5 E1 9.51 / C 29.45 (E3 9.82 / 29.82) vs v3 7.71 / 21.72, raw 3.58 /
+13.34. All-KO count ahead of Granite by >= 0.1 R^2 and in >= 9 cruises (retro; 3,933 KOs): raw 12, v3 20,
+j5 44, j5 pcs 0 97, temperature 43, v3 + T 59, j5 + T 71.
+
+- Training on the corridors raises the Florida-trained encoder's Bio-GO-SHIP skill by half (all KOs 5.13
+  -> 7.82) and more than doubles C (11.63 -> 27.15); j5 now clearly beats raw reflectance (5.19 / 15.26).
+- It is still well below Granite (13.99 / 44.16), and below temperature alone on C (39.07). With in-situ
+  temperature added at the probe, j5 (11.66 / 39.56) is below raw + T (12.34 / 39.39 on C) on all KOs:
+  much of j5's gain over v3 is temperature-like information that a thermometer gives directly.
+- E3 and pcs 0 help j5 a little (all KOs 8.62 / 9.35), as for v3.
+
+**Seen vs unseen places (`biogoship_split.csv`; J5 geographic labels of each benchmark tile; causal,
+% explained within each group).** Labels: train 700 tiles (in J5's training blocks), geo_test 248
+(held-out blocks, never trained on), buffer 229, none 38 (outside the corridors).
+
+| set (causal) | all KOs train | geo_test | buffer | C train | geo_test | buffer |
+|---|---|---|---|---|---|---|
+| Granite | 13.98 | 15.53 | 12.33 | 40.02 | 53.13 | 47.50 |
+| temperature | 8.66 | 8.58 | 5.56 | 39.54 | 43.38 | 31.49 |
+| raw | 5.41 | 4.24 | 5.55 | 14.17 | 16.89 | 17.16 |
+| v3 E1 | 5.31 | 5.47 | 4.17 | 11.69 | 16.48 | 4.84 |
+| j5 E1 | 7.29 | 9.55 | 7.61 | 24.96 | 35.73 | 23.79 |
+| j5 E1 + T | 11.21 | 14.55 | 9.89 | 36.37 | 52.25 | 34.39 |
+
+- j5's gain holds on the held-out blocks (geo_test all KOs 9.55 vs v3 5.47; C 35.73 vs 16.48), so it is not
+  memorisation of the training tiles. geo_test is easier for every set (Granite 15.53 vs 13.98 on train);
+  relative to Granite j5 reaches 52 % on train and 61 % on geo_test.
+- Era (2018 on 1,019-1,097 tiles vs pre-2018 92-118, P18 and I09N): j5 E1 2018 on 8.13 / C 26.78, pre-2018
+  5.90 / 32.37; v3 fails before 2018 (1.68 / C -22.20). Pre-2018 has few tiles; read as indicative.
+
+**Florida: what the corridors cost (eval stage2_j5; `scripts/stage2_compare.py`, 95 % intervals resample
+test years; eDNA 70 cells, SFER 32 per split and window).** j5 E1 - v3 E1:
+
+| window | rotate | randfold | siteout | blockout |
+|---|---|---|---|---|
+| eDNA causal | -0.013 [-0.018, -0.010] | -0.009 [-0.016, -0.002] | -0.006 [-0.012, -0.001] | -0.003 [-0.009, +0.003] |
+| eDNA retro | -0.011 [-0.022, -0.002] | -0.008 [-0.016, -0.003] | -0.008 [-0.019, +0.002] | -0.001 [-0.008, +0.005] |
+| eDNA retro1 | -0.017 [-0.022, -0.011] | -0.015 [-0.022, -0.009] | -0.015 [-0.025, -0.002] | -0.011 [-0.017, -0.004] |
+| eDNA retro3 | -0.021 [-0.045, -0.004] | -0.024 [-0.063, -0.001] | -0.022 [-0.030, -0.012] | -0.025 [-0.036, -0.012] |
+| SFER causal | -0.013 [-0.031, +0.002] | -0.015 [-0.036, +0.001] | +0.003 [-0.037, +0.041] | -0.022 [-0.041, -0.005] |
+| SFER retro | +0.002 [-0.005, +0.009] | +0.003 [-0.005, +0.011] | +0.012 [-0.010, +0.036] | +0.001 [-0.009, +0.013] |
+
+- The cost is in 18S (causal -0.013 to -0.021, every split below 0); 16S ties (causal -0.005 to +0.010;
+  blockout +0.010 [+0.001, +0.021]). It grows at retro3 (eDNA -0.021 to -0.025). SFER mostly ties (Si
+  siteout +0.059 [+0.021, +0.095] at retro).
+- Physics added at the probe helps j5 as it helps v3: j5 + physics/all - j5 eDNA +0.024 to +0.042 on every
+  split and window; SFER ~0 (siteout -0.017 to -0.038). j5 + physics - v3 + physics eDNA causal -0.006 to
+  -0.011.
+- j5 eDNA causal means: rotate 0.314, randfold 0.309, siteout 0.246, blockout 0.241 (+ physics 0.338 /
+  0.333 / 0.274 / 0.264); j5 - site_season siteout +0.279 [+0.261, +0.298], blockout +0.299 [+0.283,
+  +0.314]; rotate -0.023 [-0.056, +0.001] (station memorisation, as for A).
+- Reading: J5 at share 0.5 buys a large Bio-GO-SHIP gain for a small, real Florida 18S cost
+  (~0.01-0.02). T1 (natural share, Florida ~14.5 %) and T2 (corridors only) will show how the cost and gain
+  move with the Florida share.
 
 ### Coastal check (a): PISCES vs measured SFER nutrients by bottom depth (2026-12-08)
 
