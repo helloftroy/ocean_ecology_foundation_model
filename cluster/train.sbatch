@@ -19,6 +19,8 @@
 
 # EXCLUDE=<nodes>: also keep the follow-on jobs off these nodes (pass --exclude=<nodes> to the first sbatch too),
 # e.g. EXCLUDE=ptolemy-gpu-02 (2026-12-13: its GPUs were held by something else; CUDA out of memory at set_device).
+# Several nodes: Slurm hostlist syntax without commas (EXCLUDE=ptolemy-gpu-0[2-4]), or put EXCLUDE=a,b in front of
+# sbatch as an environment variable; inside --export=... a comma starts the next variable.
 
 set -euo pipefail
 echo "Host: $(hostname) | GPUs in use before start:"; nvidia-smi --query-gpu=index,memory.used,memory.total --format=csv,noheader || true
@@ -34,8 +36,10 @@ if [ "${busy:-0}" -gt 0 ]; then
   tries="${GPU_RETRY:-0}"
   if [ "${tries}" -lt 3 ]; then
     ex="${EXCLUDE:+${EXCLUDE},}$(hostname -s)"
-    again=$(sbatch --parsable --account="${SLURM_JOB_ACCOUNT}" --exclude="${ex}" \
-            --export=ALL,EXCLUDE="${ex}",GPU_RETRY=$((tries + 1)) "${SLURM_SUBMIT_DIR:-$(pwd)}/cluster/train.sbatch")
+    # via the environment, not --export=...,EXCLUDE=a,b: --export splits on commas and drops ",b" (2026-12-14:
+    # retry 3 lost gpu-03 and landed on it again)
+    again=$(EXCLUDE="${ex}" GPU_RETRY=$((tries + 1)) sbatch --parsable --account="${SLURM_JOB_ACCOUNT}" \
+            --exclude="${ex}" --export=ALL "${SLURM_SUBMIT_DIR:-$(pwd)}/cluster/train.sbatch")
     echo "Resubmitted as job ${again} excluding ${ex} (retry $((tries + 1)) of 3)"
   else
     echo "Busy GPUs on 3 nodes in a row: not resubmitting; tell the admins"
