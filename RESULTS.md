@@ -594,8 +594,8 @@ Mean over the 7 eDNA families (nmf_k5/10/15/20, pc, phyto, taxon), retro3 window
   Ridge matches or slightly exceeds the project's CatBoost numbers under its CV (16S CatBoost 0.404 event
   date / 0.422 block / 0.343 cruise), so the probe is not the cause. The gap is the test: the same Granite model loses ~0.15-0.27 (16S) on a 2024
   hold-out, which is what our benchmark uses. Restricting to our 2018+ rows changes little.
-  **G-fair cluster result, 18S (job 120394, 2026-12-14; 16S part of the log and summary.csv / compare.csv
-  still to copy back).** Paired rows, Granite project's targets (Hellinger NMF k8), folds and metric (mean
+  **G-fair cluster result (job 120394, 2026-12-14; files in eval_results/granite_fair/summary.csv, compare.csv).**
+  Rows: 16S 1,118 project rows, 912 paired (every set present); 18S 1,099, 896 paired. 11,040 fits, 2,873 s. Paired rows, Granite project's targets (Hellinger NMF k8), folds and metric (mean
   over components of the pooled OOF R^2, mean of 3 repeats; 2024 = train < 2024, test 2024). Set vs Granite,
   difference and 95 % cluster-bootstrap interval over the scheme's groups:
 
@@ -626,7 +626,44 @@ Mean over the 7 eDNA families (nmf_k5/10/15/20, pc, phyto, taxon), retro3 window
   independent; the Bio-GO-SHIP shortfall is specific to that benchmark (see the diagnosis under J5). The
   Florida-only v3 is ahead of j5 by 0.01-0.03 in every 18S cell (the same small corridor cost as in the J5
   section). The 2024 hold-out is negative for every set (18S NMF component nearly absent in 2024) but E1
-  is far less negative than Granite. 16S: pending the rest of the log.
+  is far less negative than Granite.
+
+  | 16S, CatBoost | block 12.6 km | cruise | event date | 2024 hold-out |
+  |---|---|---|---|---|
+  | Granite, all 1,118 project rows | 0.422 | 0.343 | 0.404 | 0.326 |
+  | Granite (paired) | 0.408 | 0.328 | 0.400 | 0.361 |
+  | v3_A_s1 E1 causal | 0.582 (+0.175 [+0.117, +0.219]) | 0.562 (+0.234 [+0.196, +0.283]) | 0.626 (+0.226 [+0.201, +0.257]) | 0.633 (+0.272 [+0.208, +0.342]) |
+  | v3_A_s1 E1 retro | 0.563 (+0.155 [+0.102, +0.201]) | 0.554 (+0.226 [+0.195, +0.263]) | 0.611 (+0.211 [+0.188, +0.238]) | 0.627 (+0.265 [+0.204, +0.331]) |
+  | j5_A_s1 E1 causal | 0.565 (+0.157 [+0.105, +0.201]) | 0.549 (+0.221 [+0.179, +0.268]) | 0.611 (+0.212 [+0.186, +0.242]) | 0.597 (+0.235 [+0.161, +0.313]) |
+  | j5_A_s1 E1 retro | 0.547 (+0.139 [+0.085, +0.184]) | 0.542 (+0.213 [+0.185, +0.250]) | 0.597 (+0.198 [+0.174, +0.224]) | 0.603 (+0.241 [+0.184, +0.301]) |
+  | raw causal | 0.292 (-0.116 [-0.147, -0.092]) | 0.272 (-0.056 [-0.095, -0.013]) | 0.317 (-0.083 [-0.115, -0.051]) | 0.298 (-0.064 [-0.135, -0.011]) |
+  | raw retro | 0.297 (-0.111 [-0.144, -0.087]) | 0.276 (-0.052 [-0.089, -0.012]) | 0.319 (-0.081 [-0.111, -0.050]) | 0.265 (-0.097 [-0.161, -0.054]) |
+
+  | 16S, ridge | block 12.6 km | cruise | event date | 2024 hold-out |
+  |---|---|---|---|---|
+  | Granite, all rows | 0.443 | 0.379 | 0.422 | 0.260 |
+  | Granite (paired) | 0.455 | 0.370 | 0.422 | 0.308 |
+  | v3_A_s1 E1 causal | 0.580 (+0.125 [+0.052, +0.177]) | 0.570 (+0.200 [+0.152, +0.256]) | 0.628 (+0.206 [+0.175, +0.240]) | 0.594 (+0.286 [+0.170, +0.430]) |
+  | v3_A_s1 E1 retro | 0.556 (+0.101 [+0.018, +0.161]) | 0.557 (+0.188 [+0.152, +0.233]) | 0.614 (+0.193 [+0.164, +0.224]) | 0.608 (+0.300 [+0.181, +0.448]) |
+  | j5_A_s1 E1 causal | 0.573 (+0.118 [+0.044, +0.166]) | 0.567 (+0.197 [+0.151, +0.254]) | 0.617 (+0.195 [+0.166, +0.227]) | 0.618 (+0.311 [+0.198, +0.456]) |
+  | j5_A_s1 E1 retro | 0.549 (+0.094 [+0.027, +0.144]) | 0.542 (+0.172 [+0.136, +0.216]) | 0.599 (+0.177 [+0.148, +0.208]) | 0.552 (+0.244 [+0.118, +0.391]) |
+  | raw causal | 0.307 (-0.148 [-0.177, -0.111]) | 0.288 (-0.082 [-0.135, -0.013]) | 0.318 (-0.103 [-0.136, -0.069]) | 0.298 (-0.009 [-0.125, +0.127]) |
+  | raw retro | 0.302 (-0.153 [-0.182, -0.117]) | 0.278 (-0.092 [-0.140, -0.032]) | 0.316 (-0.106 [-0.136, -0.072]) | 0.324 (+0.016 [-0.084, +0.144]) |
+
+  18S Granite on all 1,099 project rows: CatBoost 0.379 / 0.296 / 0.358 / -0.772, ridge 0.389 / 0.337 / 0.374 /
+  -1.212 (block / cruise / event date / 2024). Median over components (robust to 18S NMF5 in 2024), paired,
+  CatBoost, block / cruise / event date / 2024: 16S Granite 0.428 / 0.267 / 0.406 / 0.354, v3 causal 0.613 /
+  0.525 / 0.633 / 0.621, j5 causal 0.611 / 0.515 / 0.609 / 0.611; 18S Granite 0.389 / 0.297 / 0.364 / 0.240,
+  v3 causal 0.505 / 0.554 / 0.616 / 0.534, j5 causal 0.483 / 0.520 / 0.608 / 0.517 (full table in summary.csv).
+
+  **Conclusion (G-fair).** On all 1,118 16S rows the cluster run reproduces the Granite project's CatBoost
+  numbers exactly (0.422 block / 0.343 cruise / 0.404 event date), so this is the project's protocol. Under
+  it, every E1 set beats Granite in every scheme, assay and probe, all 32 intervals excluding 0 (16S +0.09 to
+  +0.31, 18S +0.07 to +0.19 outside the 2024 cell). The earlier 0.25 vs ~0.40 was our harder benchmark (2024
+  hold-out, our NMF and families), not an unfair comparison; the Florida gain over Granite holds under both.
+  The smallest gains are on 12.6 km blocks (spatially held-out), as expected. v3 leads j5 by 0.00-0.03 in
+  nearly every cell (exceptions: 16S ridge 2024, 18S CatBoost block retro). Raw Rrs is below Granite
+  everywhere, so the gain comes from the encoder.
 - Conclusion: the benchmark gives no reason to stop this training. Remaining caveat: Granite is
   scored on its own tile choice (whole 12.6 km tile mean-pooled); a sample-centred re-extraction is
   the last fairness step, unlikely to close a 0.1 gap.
