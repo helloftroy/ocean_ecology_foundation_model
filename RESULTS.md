@@ -688,7 +688,7 @@ Mean over the 7 eDNA families (nmf_k5/10/15/20, pc, phyto, taxon), retro3 window
 
   Paired differences (95 % cluster bootstrap; block / cruise / event date; full table in compare.csv):
   - Gain from T: Granite +0.017 to +0.039 (16S), +0.014 to +0.027 (18S), all intervals above 0; v3 +0.010
-    to +0.026 (16S), +0.017 to +0.023 (18S); j5 +0.017 to +0.041 / +0.020 to +0.039. About the same size
+    to +0.028 (16S), +0.017 to +0.023 (18S); j5 +0.017 to +0.041 / +0.020 to +0.039. About the same size
     for both encoders, and the same under CatBoost (which can form T x optics interactions) as under ridge.
   - Ours + T vs Granite + T: v3 +0.099 to +0.234 (CatBoost 16S +0.166 / +0.234 / +0.228; 18S +0.145 /
     +0.188 / +0.194), j5 +0.080 to +0.226; every interval excludes 0 (2024 too).
