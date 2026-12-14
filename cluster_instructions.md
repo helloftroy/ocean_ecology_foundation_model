@@ -953,7 +953,7 @@ Paste back `grep -E "index v3|removed|done|failed|verified|tiled" logs/oefm_prep
 
 ---
 
-## Bio-GO-SHIP diagnosis (D1-D4, 2026-12-14) ▶️: why E1 is below Granite there
+## Bio-GO-SHIP diagnosis (D1-D4, 2026-12-14) ▶️ (D1 120395 ✅, D2 120396 ✅, D3 120397 running): why E1 is below Granite there
 
 Your review of RESULTS (2026-12-14), three explanations, tested on the probe side first (no training):
 1. Temperature: Granite's input has an SST channel (OSTIA; biogoship_granite_kegg FIGURES.md: SST is
@@ -994,8 +994,8 @@ gives each run's directory; it holds normstats.json.)
 Paste back: the D2 log (SST coverage by year), the end of the D3 log (the diagnose table and the SST vs
 in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogoship_diagnose.csv` and
 `data_biogoship/runs/eval_j5/input_zscores.csv` to `eval_results/biogoship_diag/`.
-Notes: MUR covers the pilot years (3,290 days); pre-2018 cruises may lack SST and then drop out of the
-common tiles (the log says how many). Pooling is clipped at the 38.4 km tile edge.
+Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
+so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
 ## Granite fair test (G-fair, CPU, 2026-12-14) ▶️
 
@@ -2227,6 +2227,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-14 | 120395 / 120396 / 120397 | D1 ✅ embed (v3_A_s1, j5_A_s1; causal 1,665 of 1,800 samples with a valid 3x3 observation, retro 1,627; E1 effective rank falls with pooling: j5 causal e1 108.7, e1r2 104.0, e1r5 96.3; v3 106.3 / 101.9 / 94.8). D2 ✅ MUR SST for 1,411 of 1,800 points (all 2018-2025 points; none for 2011-2017, 389 points: archive starts 2017-11-03), SST -1.8 to 31.1 C. So the D3 table is on SST-covered (2018+) tiles only. D3 diagnose (120397) running. |
 | 2026-12-14 | (laptop) | Bio-GO-SHIP diagnosis built from your review: `--steps diagnose` (pcs 0 for E1 and Granite, + in-situ T, + MUR SST, wider E1 pooling e1r2 / e1r5 via `--pool-radii`), scripts/biogoship_sst.py + cluster/biogoship_sst.sbatch, scripts/input_zscores.py. Diagnose tested locally on the real bundle with fake embeddings |
 | 2026-12-14 | (laptop) | G-fair built: scripts/granite_fair.py + cluster/granite_fair.sbatch; inputs file made (16S 1,118 rows, 913 in our evaluation set; 18S 1,099, 897). To run on CPU while the GPUs are blocked |
 | 2026-12-14 | 120283 / 120284 / 120285 | E1 + E2 ✅ (J5 evaluation). Bio-GO-SHIP: checks reproduce Granite 16.86 / temperature 11.17 / Granite+T 16.60. Causal all KOs / C: j5 7.82 / 27.15 vs v3 5.13 / 11.63, Granite 13.99 / 44.16, temperature 8.06 / 39.07; j5+T 11.66 / 39.56 vs raw+T 12.34 / 39.39. Held-out blocks: j5 9.55 vs v3 5.47 (C 35.73 vs 16.48). Florida j5 - v3 eDNA causal -0.003 to -0.013 (18S -0.013 to -0.021), retro3 -0.021 to -0.025, SFER ties. CSVs in eval_results/biogoship_j5, stage2_j5; RESULTS headline 13. Pinned: Granite Florida R^2 0.25 here vs ~0.40 in the Granite project (different targets / split / metric); like-for-like rerun to build |
