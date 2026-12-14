@@ -52,7 +52,8 @@ def prepare(args) -> None:
     root = Path(args.root)
     cv = root / "multimodal_granite/sensitivity/outputs/nmf_feature_block_cv"
     with zipfile.ZipFile(root / "multimodal_granite/eDNA_processing/edna_physchem_granite_embeddings_bundle.zip") as z:
-        meta = pd.read_csv(io.BytesIO(z.read("metadata.csv")), usecols=["group_id", "edna_time", "cruise_id"])
+        meta = pd.read_csv(io.BytesIO(z.read("metadata.csv")),
+                           usecols=["group_id", "edna_time", "cruise_id", "phys_temp"])
         emb = np.load(io.BytesIO(z.read("embeddings.npy"))).astype("f4")
     brow = {g: i for i, g in enumerate(meta["group_id"])}
     out = {}
@@ -76,6 +77,7 @@ def prepare(args) -> None:
         out[f"{assay}/Y"] = Y
         out[f"{assay}/year"] = np.asarray(year, dtype=int)
         out[f"{assay}/granite"] = emb[[brow[g] for g in gid]]
+        out[f"{assay}/temp"] = meta.set_index("group_id").loc[gid, "phys_temp"].to_numpy(float)  # in-situ CTD, C
         for sc in SCHEMES:
             for rep in sorted(o["repeat"].unique()):
                 r = o[(o["scheme"] == sc) & (o["repeat"] == rep) & (o["target"] == "NMF1")].set_index("group_id").loc[gid]
@@ -165,6 +167,9 @@ def run(args) -> None:
         key, Y, year = inp[f"{assay}/key"], inp[f"{assay}/Y"], inp[f"{assay}/year"]
         targets = inp[f"{assay}/targets"]
         sets = {"granite": inp[f"{assay}/granite"].astype("f8")}
+        temp = inp.get(f"{assay}/temp")
+        if "temperature" in args.extras and temp is None:
+            raise SystemExit("--extras temperature needs an inputs file made after 2026-12-14 (has <assay>/temp)")
         for w, e in emb.items():
             pos = {k: i for i, k in enumerate(e["key"])}
             ix = np.array([pos.get(k, -1) for k in key])
@@ -173,6 +178,19 @@ def run(args) -> None:
                 X = np.full((len(key), v.shape[1]), np.nan)
                 X[ix >= 0] = v[ix[ix >= 0]]
                 sets[f"{s}@{w}"] = X
+        ours = [f"{s}@{w}" for w in emb for s in args.sets]
+        if "concat" in args.extras:                       # does Granite add anything to our E1?
+            for o in ours:
+                sets[f"granite+{o}"] = np.hstack([sets["granite"], sets[o]])
+        if "temperature" in args.extras:
+            # in-situ CTD T as a cubic in standardised T (z, z^2, z^3). Not the 8-knot spline of the Bio-GO-SHIP
+            # benchmark: with uniform knots a basis column is ~0 except on a few cold samples, standardising
+            # it inside ridge blows those up (T-alone event-date R^2 -1.8 / -4.8 in the local test; cubic 0.13 / 0.10)
+            z = (temp - np.nanmean(temp)) / np.nanstd(temp)
+            T = np.column_stack([z, z ** 2, z ** 3])
+            sets["T"] = T
+            for o in ["granite"] + ours:
+                sets[f"{o}+T"] = np.hstack([sets[o], T])
         raw = [k for k in sets if k.startswith("raw@")]
         common = np.ones(len(key), bool)
         for name, X in sets.items():
@@ -262,21 +280,38 @@ def summarise(oof: pd.DataFrame, out: Path, n_boot: int, inp: dict) -> None:
                 vals.append(1 - (ww * (o - pr) ** 2).sum(1) / (ww * (o - m) ** 2).sum(1))
             score[st] = np.mean(vals, axis=0)  # mean over repeats and components (equal per component)
         base = {st: v[0] for st, v in score.items()}
-        for st in sets:
-            if st == "granite":
-                continue
-            diff = score[st][1:] - score["granite"][1:]
-            rows.append(dict(assay=assay, probe=probe, scheme=sc, set=st, r2=base[st], granite=base["granite"],
-                             minus_granite=base[st] - base["granite"], ci_lo=np.percentile(diff, 2.5),
+        for st, ref in reference_pairs(sets):
+            diff = score[st][1:] - score[ref][1:]
+            rows.append(dict(assay=assay, probe=probe, scheme=sc, set=st, ref=ref, r2=base[st], granite=base[ref],
+                             minus_granite=base[st] - base[ref], ci_lo=np.percentile(diff, 2.5),
                              ci_hi=np.percentile(diff, 97.5), p_better=(diff > 0).mean(), groups=len(groups)))
     cmp_ = pd.DataFrame(rows)
     cmp_.to_csv(out / "compare.csv", index=False)
-    print(f"\nPaired rows, set - granite (95 % cluster bootstrap over the scheme's groups, {n_boot} draws):")
+    print(f"\nPaired rows, set - reference (95 % cluster bootstrap over the scheme's groups, {n_boot} draws; "
+          "the column 'granite' in compare.csv holds the reference's R^2):")
     for (assay, probe), d in cmp_.groupby(["assay", "probe"]):
         print(f"\n{assay} {probe}")
         print(d.assign(v=d.apply(lambda r: f"{r.r2:.3f} vs {r.granite:.3f}: {r.minus_granite:+.3f} "
                                            f"[{r.ci_lo:+.3f}, {r.ci_hi:+.3f}]", axis=1))
-              .pivot(index="set", columns="scheme", values="v").to_string())
+              .pivot(index=["set", "ref"], columns="scheme", values="v").to_string())
+
+
+def reference_pairs(sets):
+    """(set, reference) comparisons: every set vs Granite; X+T also vs Granite+T and vs X (gain from T);
+    Granite+X vs X (does Granite add to our E1)."""
+    out = [(st, "granite") for st in sets if st != "granite"]
+    for st in sets:
+        if st.endswith("+T") and st != "granite+T":
+            base = st[:-2]
+            if "granite+T" in sets:
+                out.append((st, "granite+T"))
+            if base in sets:
+                out.append((st, base))
+        if st == "granite+T":
+            out.append((st, "T"))
+        if st.startswith("granite+") and not st.endswith("+T") and st[8:] in sets:
+            out.append((st, st[8:]))
+    return [(a, b) for a, b in out if a in sets and b in sets]
 
 
 def main(argv=None) -> None:
@@ -291,6 +326,9 @@ def main(argv=None) -> None:
     b.add_argument("--sets", nargs="+", default=["v3_A_s1/e1", "j5_A_s1/e1"])
     b.add_argument("--windows", nargs="+", default=["causal", "retro"])
     b.add_argument("--probes", nargs="+", default=["catboost", "ridge"], choices=["catboost", "ridge"])
+    b.add_argument("--extras", nargs="*", default=[], choices=["temperature", "concat"],
+                   help="temperature: T alone and every set + in-situ CTD T (cubic; rows need T, 1,089 16S / 1,070 18S of the "
+                        "project rows have it); concat: Granite + each of our sets")
     b.add_argument("--repeats", type=int, default=3)
     b.add_argument("--n-boot", type=int, default=2000)
     b.add_argument("--workers", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", 4)))

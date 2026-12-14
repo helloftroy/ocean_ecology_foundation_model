@@ -1030,6 +1030,28 @@ echo "MUR $m  SST $s  diagnose $d"
 Paste back: the last lines of the MUR log ("done: N downloaded, M missing"), the SST coverage table, the end of
 the diagnose log. Copy both diagnose csvs to `eval_results/biogoship_diag/`.
 
+## G-fair2: temperature and Granite + ours under the Granite protocol (CPU, 2026-12-14) ▶️
+
+Two questions, Florida eDNA, same protocol and folds as G-fair (causal window only):
+1. Temperature: Granite's input has SST, ours does not. Sets: T alone (in-situ CTD temperature from the
+   Granite bundle, as a cubic in standardised T), Granite + T, v3 + T, j5 + T. If ours + T gains much more
+   than Granite + T, Granite was already carrying temperature (as on Bio-GO-SHIP).
+2. Complementarity: Granite + v3 and Granite + j5 concatenated. If that beats ours alone, Granite carries
+   something E1 misses (likely SST).
+Rows: those with temperature (16S 1,089, 18S 1,070 of the project rows; paired rows a few fewer than G-fair).
+compare.csv now has a `ref` column: each set vs Granite, X + T vs Granite + T and vs X, Granite + X vs X.
+The inputs file gained the temperature field, so copy it again (same name; G-fair results are unaffected).
+
+```bash
+# laptop -> cluster (inputs rebuilt 2026-12-14 with <assay>/temp):
+scp ../eval_results/granite_fair/granite_fair_inputs.npz hmp278@ptolemy-login.arc.msstate.edu:/scratch/ptolemy/users/hmp278/ocean_ecology_foundation_model/data/eval_external/
+# cluster:
+git pull
+sbatch --account=191001-366746 --export=ALL,EMB=stage2_j5,SUFFIX=_tc,EXTRA="--windows causal --extras temperature concat" cluster/granite_fair.sbatch
+```
+Paste back: the tail of the log (from "Mean over components"). Copy `data/runs/granite_fair_stage2_j5_tc/summary.csv`
+and `compare.csv` to `eval_results/granite_fair_tc/`. About an hour on 32 CPUs.
+
 ## Granite fair test (G-fair, CPU, 2026-12-14) ✅ job 120394 (recorded; files in eval_results/granite_fair/)
 
 Question: our Florida benchmark scores Granite at ~0.25 R^2, the Granite project at ~0.40. Different
@@ -2260,6 +2282,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-14 | (laptop) | G-fair2 built: granite_fair.py `--extras temperature concat` (T as a cubic in standardised T: the 8-knot uniform spline made ridge blow up on rare cold samples, T-alone event-date R^2 -1.8 / -4.8 vs 0.13 / 0.10), compare.csv `ref` column, granite_fair.sbatch SUFFIX; inputs rebuilt with in-situ temperature. RESULTS.md: tracker "Why is Bio-GO-SHIP so much worse than Florida?" (7 candidate causes, tests, status) |
 | 2026-12-14 | (laptop) | T3 (j5_A_s1_60k, 60,000 steps, singleton behind T2) added to the queue instructions; figure of G-fair (CatBoost, causal, paired): scripts/plot_granite_fair.py -> eval_results/granite_fair/granite_fair_bars.png (J5 labelled "Short global pilot") |
 | 2026-12-14 | (laptop) | MUR pre-2018 fetch built: scripts/mur_days.py + cluster/mur_days.sbatch (service; the 130 sample days 2011-2017 not in the archive, ~88 GB into data/raw/mur_sst_extra; not via the manifest). biogoship_sst.py now takes several --mur-dir; biogoship_sst.sbatch adds mur_sst_extra when present. |
 | 2026-12-14 | 120394 | G-fair ✅ (EMB=stage2_j5). 18S, Granite project's protocol: every E1 set beats Granite in every scheme, intervals excluding 0 (CatBoost v3 causal block 0.520 vs 0.375, cruise 0.489 vs 0.299, event date 0.553 vs 0.361); raw below Granite; v3 > j5 by 0.01-0.03. 16S: same, Granite all rows reproduces the project exactly (CatBoost 0.422 / 0.343 / 0.404); v3 causal 0.582 / 0.562 / 0.626 / 0.633 vs Granite 0.408 / 0.328 / 0.400 / 0.361 (paired). All 64 E1-vs-Granite intervals exclude 0. Files in eval_results/granite_fair/. RESULTS.md, Granite benchmark section. |

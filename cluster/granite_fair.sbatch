@@ -13,6 +13,8 @@
 # plus ridge and a 2024 hold-out. CPU only. Needs data/eval_external/granite_fair_inputs.npz (made on the
 # laptop by `granite_fair.py prepare`) and catboost in the environment.
 #   sbatch --account=191001-366746 --export=ALL,EMB=stage2_j5 cluster/granite_fair.sbatch
+# G-fair2 (temperature + Granite concatenated; output dir gets SUFFIX):
+#   sbatch --account=191001-366746 --export=ALL,EMB=stage2_j5,SUFFIX=_tc,EXTRA="--windows causal --extras temperature concat" cluster/granite_fair.sbatch
 
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-$(pwd)}"
@@ -23,5 +25,5 @@ EMB="${EMB:-stage2_j5}"
 python -c "import catboost, joblib, sklearn; print('catboost', catboost.__version__)"
 echo "Job started: $(date) | embeddings eval_${EMB}"
 python scripts/granite_fair.py run --inputs data/eval_external/granite_fair_inputs.npz \
-  --emb-dir "data/runs/eval_${EMB}" --out "data/runs/granite_fair_${EMB}" ${EXTRA:-}
+  --emb-dir "data/runs/eval_${EMB}" --out "data/runs/granite_fair_${EMB}${SUFFIX:-}" ${EXTRA:-}
 echo "Job finished: $(date)"

@@ -1415,7 +1415,7 @@ test years; eDNA 70 cells, SFER 32 per split and window).** j5 E1 - v3 E1:
   (~0.01-0.02). T1 (natural share, Florida ~14.5 %) and T2 (corridors only) will show how the cost and gain
   move with the Florida share.
 
-**Why E1 is below Granite on Bio-GO-SHIP: diagnosis (built 2026-12-14, cluster runs D1-D4 pending).**
+**Why E1 is below Granite on Bio-GO-SHIP: diagnosis (built 2026-12-14; D1 120395 ✅, D2 120396 ✅, D3 120397 running, D4 not run).**
 Three candidate causes from your review: (1) temperature: Granite's input has an SST channel (OSTIA; its
 embedding recovers SST, biogoship_granite_kegg FIGURES.md) and adding in-situ T to Granite changes nothing
 (13.99 -> 13.80), while T closes ~60 % of the j5 - Granite gap (all KOs 7.82 -> 11.66 vs 13.99); (2) domain /
@@ -1425,6 +1425,27 @@ j5 E1 (also pooled over 5 x 5 and 11 x 11 cells) at 32 PCs and pcs 0, alone, + i
 First real number from the local test (C and De only, 1,202 tiles): Granite also gains from all dimensions,
 C 51.93 -> 53.99, De 19.72 -> 21.36, so pcs 0 must be applied to both sides; in-situ T adds nothing to
 Granite at pcs 0 either (C 53.98).
+
+**Why is Bio-GO-SHIP so much worse than Florida? Tracker (2026-12-14).** G-fair settles that E1 beats Granite
+in Florida under either protocol (+0.07 to +0.31), so the encoder is not broken; the question is what differs
+on Bio-GO-SHIP. The sharpest clue: in Florida E1 is far above raw reflectance (G-fair 16S event date 0.63 vs
+0.32), on Bio-GO-SHIP it is not (causal all KOs: j5 + T 11.66 vs raw + T 12.34). So on the open-ocean
+corridors the encoder adds nothing beyond the reflectance it was given. Candidate causes, with the test for
+each:
+
+| # | Candidate cause | Test | Status |
+|---|---|---|---|
+| 1 | Granite's SST channel: Bio-GO-SHIP targets follow temperature (T alone 8.06, above j5 7.82) and our encoder is optical only | D3: + in-situ T and + MUR SST for every set; G-fair2 (Florida): + T for Granite and ours | D3 running (120397, 2018+ tiles); G-fair2 to submit. Local (real Granite + real T, ridge, 1 repeat): in Florida T alone is weak (event date 16S 0.134, 18S 0.100) and adds little to Granite (16S 0.423 -> 0.445, 18S 0.374 -> 0.386; block +0.016 / +0.014, cruise +0.028 / +0.014). Temperature matters far less in Florida than on Bio-GO-SHIP, consistent with cause 5 |
+| 2 | The protocol's 32 PCs truncate E1 | D3: pcs 0 for E1 and Granite | D3 running. Local: Granite gains too (C 51.93 -> 53.99) |
+| 3 | Pooling scale: E1 3 x 3 cells (3.6 km) vs Granite 12.6 km | D3: e1r2 (5 x 5), e1r5 (11 x 11) | D3 running |
+| 4 | Domain: encoder and input statistics fitted on Florida optics; clear open-ocean spectra sit in the tails | D4 (z-scores of Bio-GO-SHIP inputs under v3 and j5 statistics); T2 corridors-only model | D4 not run yet (login node, seconds); T2 waiting for GPUs |
+| 5 | Less optical signal to extract: open-ocean Rrs varies mostly with chlorophyll over a narrow range, while basin-scale community change follows temperature and nutrients that Rrs barely sees; Florida's coastal gradients (turbidity, CDOM, depth) are optically rich | If 1-4 leave E1 ~ raw while Granite + SST stays ahead, the residual is this; Granite + E1 concatenated in D3-style scoring would show whether E1 adds to SST | open |
+| 6 | Hard test design: leave-one-cruise-out across basins on 1,215 tiles makes each held-out cruise an extrapolation | J5 split table (seen vs unseen places) | not the main cause: the gap is there on seen and unseen tiles alike (j5 reaches 52 % of Granite on train tiles, 61 % on geo_test) |
+| 7 | Encoder concatenated with Granite: does Granite carry something E1 misses? | G-fair2 concat (Florida) | to submit |
+
+Reading order once D3 and D4 are back: if pcs 0 + SST + wider pooling brings j5 to Granite, causes 1-3
+explain it and the fix is an SST input (or downstream SST); if a gap remains and D4 shows Bio-GO-SHIP inputs in
+the tails, cause 4 (T2 and global training address it); otherwise cause 5.
 
 ### Coastal check (a): PISCES vs measured SFER nutrients by bottom depth (2026-12-08)
 
