@@ -969,7 +969,7 @@ Paste back `grep -E "index v3|removed|done|failed|verified|tiled" logs/oefm_prep
 
 ---
 
-## Bio-GO-SHIP diagnosis (D1-D4, 2026-12-14) ▶️ (D1 120395 ✅, D2 120396 ✅, D3 120397 running): why E1 is below Granite there
+## Bio-GO-SHIP diagnosis (D1-D4, 2026-12-14) ▶️ (D1 120395 ✅, D2 120396 ✅, D3 120397 running, D4 independent: run now): why E1 is below Granite there
 
 Your review of RESULTS (2026-12-14), three explanations, tested on the probe side first (no training):
 1. Temperature: Granite's input has an SST channel (OSTIA; biogoship_granite_kegg FIGURES.md: SST is
@@ -1030,7 +1030,7 @@ echo "MUR $m  SST $s  diagnose $d"
 Paste back: the last lines of the MUR log ("done: N downloaded, M missing"), the SST coverage table, the end of
 the diagnose log. Copy both diagnose csvs to `eval_results/biogoship_diag/`.
 
-## G-fair2: temperature and Granite + ours under the Granite protocol (CPU, 2026-12-14) ▶️
+## G-fair2: temperature and Granite + ours under the Granite protocol (CPU, 2026-12-14) ▶️ submitted, job 120422
 
 Two questions, Florida eDNA, same protocol and folds as G-fair (causal window only):
 1. Temperature: Granite's input has SST, ours does not. Sets: T alone (in-situ CTD temperature from the
@@ -2282,6 +2282,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-14 | 120422 | G-fair2 submitted (EMB=stage2_j5, SUFFIX=_tc, causal, --extras temperature concat). D4 does not depend on D3 (it reads the J5 embeddings from 120283 and the normstats files); run it on the login node any time |
 | 2026-12-14 | (laptop) | G-fair2 built: granite_fair.py `--extras temperature concat` (T as a cubic in standardised T: the 8-knot uniform spline made ridge blow up on rare cold samples, T-alone event-date R^2 -1.8 / -4.8 vs 0.13 / 0.10), compare.csv `ref` column, granite_fair.sbatch SUFFIX; inputs rebuilt with in-situ temperature. RESULTS.md: tracker "Why is Bio-GO-SHIP so much worse than Florida?" (7 candidate causes, tests, status) |
 | 2026-12-14 | (laptop) | T3 (j5_A_s1_60k, 60,000 steps, singleton behind T2) added to the queue instructions; figure of G-fair (CatBoost, causal, paired): scripts/plot_granite_fair.py -> eval_results/granite_fair/granite_fair_bars.png (J5 labelled "Short global pilot") |
 | 2026-12-14 | (laptop) | MUR pre-2018 fetch built: scripts/mur_days.py + cluster/mur_days.sbatch (service; the 130 sample days 2011-2017 not in the archive, ~88 GB into data/raw/mur_sst_extra; not via the manifest). biogoship_sst.py now takes several --mur-dir; biogoship_sst.sbatch adds mur_sst_extra when present. |
