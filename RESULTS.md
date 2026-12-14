@@ -658,12 +658,12 @@ Mean over the 7 eDNA families (nmf_k5/10/15/20, pc, phyto, taxon), retro3 window
 
   **Conclusion (G-fair).** On all 1,118 16S rows the cluster run reproduces the Granite project's CatBoost
   numbers exactly (0.422 block / 0.343 cruise / 0.404 event date), so this is the project's protocol. Under
-  it, every E1 set beats Granite in every scheme, assay and probe, all 32 intervals excluding 0 (16S +0.09 to
+  it, every E1 set beats Granite in every scheme, assay and probe, all 64 intervals excluding 0 (16S +0.09 to
   +0.31, 18S +0.07 to +0.19 outside the 2024 cell). The earlier 0.25 vs ~0.40 was our harder benchmark (2024
   hold-out, our NMF and families), not an unfair comparison; the Florida gain over Granite holds under both.
-  The smallest gains are on 12.6 km blocks (spatially held-out), as expected. v3 leads j5 by 0.00-0.03 in
-  nearly every cell (exceptions: 16S ridge 2024, 18S CatBoost block retro). Raw Rrs is below Granite
-  everywhere, so the gain comes from the encoder.
+  The smallest gains are on 12.6 km blocks (spatially held-out), as expected. v3 leads j5 in every cell but
+  one (16S ridge 2024 causal, j5 0.618 vs v3 0.594), by 0.00-0.04 outside the 18S 2024 cell. Raw Rrs is
+  below Granite everywhere except the 2024 cells, where it ties, so the gain comes from the encoder.
 - Conclusion: the benchmark gives no reason to stop this training. Remaining caveat: Granite is
   scored on its own tile choice (whole 12.6 km tile mean-pooled); a sample-centred re-extraction is
   the last fairness step, unlikely to close a 0.1 gap.
