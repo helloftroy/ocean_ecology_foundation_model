@@ -997,7 +997,24 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## Granite fair test (G-fair, CPU, 2026-12-14) ▶️
+## MUR SST for the pre-2018 Bio-GO-SHIP days (2026-12-14) ▶️
+
+D2 found no SST for the 389 sample points from 2011-2017 (archive starts 2017-11-03), so D3 (120397) scores
+2018+ tiles only. This fetches the 130 missing sample days (~88 GB, service partition, ~1-3 h), then reruns
+D2 and the diagnose step on all tiles. Before the rerun, keep 120397's table under another name:
+
+```bash
+git pull
+cp data_biogoship/runs/eval_j5pool/biogoship_diagnose.csv data_biogoship/runs/eval_j5pool/biogoship_diagnose_2018plus.csv  # after 120397 ends
+m=$(sbatch --parsable --account=191001-366746 cluster/mur_days.sbatch)
+s=$(sbatch --parsable --account=191001-366746 --dependency=afterok:$m cluster/biogoship_sst.sbatch)
+d=$(sbatch --parsable --account=191001-366746 --gres=none --dependency=afterok:$s --export=ALL,TAG=j5pool,STEPS="diagnose" cluster/biogoship_bench.sbatch)
+echo "MUR $m  SST $s  diagnose $d"
+```
+Paste back: the last lines of the MUR log ("done: N downloaded, M missing"), the SST coverage table, the end of
+the diagnose log. Copy both diagnose csvs to `eval_results/biogoship_diag/`.
+
+## Granite fair test (G-fair, CPU, 2026-12-14) ✅ job 120394 (18S recorded; 16S + files to copy back)
 
 Question: our Florida benchmark scores Granite at ~0.25 R^2, the Granite project at ~0.40. Different
 targets, folds, probe, metric and rows (RESULTS.md, Granite benchmark section). This runs Granite and our
@@ -2227,6 +2244,8 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-14 | (laptop) | MUR pre-2018 fetch built: scripts/mur_days.py + cluster/mur_days.sbatch (service; the 130 sample days 2011-2017 not in the archive, ~88 GB into data/raw/mur_sst_extra; not via the manifest). biogoship_sst.py now takes several --mur-dir; biogoship_sst.sbatch adds mur_sst_extra when present. |
+| 2026-12-14 | 120394 | G-fair ✅ (EMB=stage2_j5). 18S, Granite project's protocol: every E1 set beats Granite in every scheme, intervals excluding 0 (CatBoost v3 causal block 0.520 vs 0.375, cruise 0.489 vs 0.299, event date 0.553 vs 0.361); raw below Granite; v3 > j5 by 0.01-0.03. RESULTS.md, Granite benchmark section. 16S: paste the rest of the log / copy summary.csv + compare.csv. |
 | 2026-12-14 | 120395 / 120396 / 120397 | D1 ✅ embed (v3_A_s1, j5_A_s1; causal 1,665 of 1,800 samples with a valid 3x3 observation, retro 1,627; E1 effective rank falls with pooling: j5 causal e1 108.7, e1r2 104.0, e1r5 96.3; v3 106.3 / 101.9 / 94.8). D2 ✅ MUR SST for 1,411 of 1,800 points (all 2018-2025 points; none for 2011-2017, 389 points: archive starts 2017-11-03), SST -1.8 to 31.1 C. So the D3 table is on SST-covered (2018+) tiles only. D3 diagnose (120397) running. |
 | 2026-12-14 | (laptop) | Bio-GO-SHIP diagnosis built from your review: `--steps diagnose` (pcs 0 for E1 and Granite, + in-situ T, + MUR SST, wider E1 pooling e1r2 / e1r5 via `--pool-radii`), scripts/biogoship_sst.py + cluster/biogoship_sst.sbatch, scripts/input_zscores.py. Diagnose tested locally on the real bundle with fake embeddings |
 | 2026-12-14 | (laptop) | G-fair built: scripts/granite_fair.py + cluster/granite_fair.sbatch; inputs file made (16S 1,118 rows, 913 in our evaluation set; 18S 1,099, 897). To run on CPU while the GPUs are blocked |

@@ -17,5 +17,5 @@ cd "${SLURM_SUBMIT_DIR:-$(pwd)}"
 source cluster/env.sh
 echo "Job started: $(date)"
 python scripts/biogoship_sst.py --bundle data_biogoship/processed/regional/eval/benchmark_export \
-  --mur-dir data/raw/mur_sst --out data_biogoship/eval_external/biogoship_sst.csv
+  --mur-dir data/raw/mur_sst $( [ -d data/raw/mur_sst_extra ] && echo data/raw/mur_sst_extra ) --out data_biogoship/eval_external/biogoship_sst.csv
 echo "Job finished: $(date)"

@@ -6,10 +6,11 @@ daily MUR file of the sample's UTC day (else the latest of the 3 days before):
   sst_c        mean of analysed_sst over a box of +/- 6.3 km (Granite's 12.6 km tile), deg C
   sst_point_c  the nearest grid cell
   sst_day      the file's date
-Samples outside the archive's dates get NaN (the archive was downloaded for the pilot years).
+Samples outside the archive's dates get NaN. data/raw/mur_sst covers 2017-11-03 on (pilot years);
+scripts/mur_days.py fetches the earlier sample days into data/raw/mur_sst_extra.
 
     python scripts/biogoship_sst.py --bundle data_biogoship/processed/regional/eval/benchmark_export \
-        --mur-dir data/raw/mur_sst --out data_biogoship/eval_external/biogoship_sst.csv
+        --mur-dir data/raw/mur_sst data/raw/mur_sst_extra --out data_biogoship/eval_external/biogoship_sst.csv
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ def box_mean(v, lats, lons, la, lo):
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bundle", required=True)
-    ap.add_argument("--mur-dir", required=True)
+    ap.add_argument("--mur-dir", nargs="+", required=True, help="one or more directories of MUR files")
     ap.add_argument("--out", required=True)
     ap.add_argument("--back", type=int, default=3, help="days to look back when the sample day has no file")
     args = ap.parse_args(argv)
@@ -67,7 +68,9 @@ def main(argv=None) -> None:
     s["key"] = s["lat"].round(5).astype(str) + "|" + s["lon"].round(5).astype(str) + "|" + s["time_utc"]
     s["day"] = pd.to_datetime(s["time_utc"]).dt.date
     pts = s.drop_duplicates("key")[["key", "lat", "lon", "day"]].reset_index(drop=True)
-    files = mur_files(Path(args.mur_dir))
+    files = {}
+    for md in args.mur_dir:
+        files |= mur_files(Path(md))
     print(f"{len(pts):,} sample points; MUR archive {len(files):,} days "
           f"({min(files) if files else '-'} to {max(files) if files else '-'})", flush=True)
     use = {}
