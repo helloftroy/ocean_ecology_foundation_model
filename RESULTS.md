@@ -579,6 +579,21 @@ Mean over the 7 eDNA families (nmf_k5/10/15/20, pc, phyto, taxon), retro3 window
   multimodal_granite/sensitivity/README.md). (4) Covariates: here sequencing platform and depth; check what
   the Granite-only model there had. Fair test: score Granite and our E1 on the Granite project's own targets
   (Hellinger NMF k7 / k8) and its exact folds and metric, and on our split, with the same covariates.
+  Also different: the probe (there CatBoost on the embedding alone, no covariates; here ridge with
+  sequencing covariates) and the rows (there 1,118 16S / 1,099 18S samples from 2016-2024; our evaluation set
+  starts 2018: 913 / 897 of them). Built 2026-12-14: `scripts/granite_fair.py` (prepare on the laptop -> 
+  `eval_results/granite_fair/granite_fair_inputs.npz`; run on the cluster, `cluster/granite_fair.sbatch`):
+  the project's targets, fold assignments (read from its OOF files) and CatBoost settings, plus ridge and a
+  2024 hold-out, for Granite, raw, v3 E1 and j5 E1 (causal and retro) on the same paired rows; Granite also
+  on all of the project's rows to reproduce 0.404 / 0.422. Our sets: pending (cluster job).
+  **Granite part, from the local smoke test (ridge, real Granite embeddings and targets; 2026-12-14).** Mean
+  over components of the pooled OOF R^2, block / cruise / event date / 2024 hold-out:
+  16S all 1,118 rows 0.440 / 0.378 / 0.421 / 0.157; paired 898 rows (in our evaluation set) 0.437 / 0.370 /
+  0.425 / 0.268. 18S all 1,099 rows 0.394 / 0.338 / 0.373 / -1.200; paired 882 rows 0.392 / 0.338 / 0.373 /
+  -1.035 (18S NMF5 -10.9 in 2024: nearly absent that year; without it the 2024 values are near those of 16S).
+  Ridge reproduces the project's CatBoost numbers under its CV (0.404 / 0.422 / 0.343 for 16S), so the
+  probe is not the cause. The gap is the test: the same Granite model loses ~0.15-0.27 (16S) on a 2024
+  hold-out, which is what our benchmark uses. Restricting to our 2018+ rows changes little.
 - Conclusion: the benchmark gives no reason to stop this training. Remaining caveat: Granite is
   scored on its own tile choice (whole 12.6 km tile mean-pooled); a sample-centred re-extraction is
   the last fairness step, unlikely to close a 0.1 gap.

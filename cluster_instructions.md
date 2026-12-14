@@ -953,6 +953,31 @@ Paste back `grep -E "index v3|removed|done|failed|verified|tiled" logs/oefm_prep
 
 ---
 
+## Granite fair test (G-fair, CPU, 2026-12-14) ▶️
+
+Question: our Florida benchmark scores Granite at ~0.25 R^2, the Granite project at ~0.40. Different
+targets, folds, probe, metric and rows (RESULTS.md, Granite benchmark section). This runs Granite and our
+E1 (v3_A_s1, j5_A_s1; causal and retro; raw reflectance as a floor) through the Granite project's own test
+on the same rows: Hellinger NMF 16S k7 / 18S k8, its event-date / 12.6 km block / cruise folds (3 repeats,
+read from its OOF files), CatBoost with its settings, pooled out-of-fold R^2 averaged over components; also
+ridge, and a 2024 hold-out (our split) with the same targets. Granite is also scored on all of the
+project's rows (should give 16S 0.404 event date / 0.422 block / 0.343 cruise).
+
+```bash
+# laptop (done 2026-12-14): python scripts/granite_fair.py prepare --root .. --out ../eval_results/granite_fair/granite_fair_inputs.npz
+# laptop -> cluster:
+scp ../eval_results/granite_fair/granite_fair_inputs.npz hmp278@<ptolemy login>:/scratch/ptolemy/users/hmp278/ocean_ecology_foundation_model/data/eval_external/
+# cluster (login node, once; the job's partition has no internet):
+/scratch/ptolemy/users/hmp278/envs/oefm_gpu/bin/python -c "import catboost" || /scratch/ptolemy/users/hmp278/envs/oefm_gpu/bin/pip install catboost
+git pull
+sbatch --account=191001-366746 --export=ALL,EMB=stage2_j5 cluster/granite_fair.sbatch
+```
+
+Paste back: the tail of the log (the two tables). Copy back `data/runs/granite_fair_stage2_j5/summary.csv`
+and `compare.csv` to `eval_results/granite_fair/`. Reading: if our E1 still beats Granite on the project's
+own test (catboost rows, every scheme), the Florida lead holds; if Granite wins there, our earlier lead
+came from our test design, and the Bio-GO-SHIP result is consistent with it.
+
 ## Rules for every step
 
 1. **`git pull` before every `sbatch`.** A queued job runs whatever code is in the repo when it
@@ -2158,6 +2183,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-14 | (laptop) | G-fair built: scripts/granite_fair.py + cluster/granite_fair.sbatch; inputs file made (16S 1,118 rows, 913 in our evaluation set; 18S 1,099, 897). To run on CPU while the GPUs are blocked |
 | 2026-12-14 | 120283 / 120284 / 120285 | E1 + E2 ✅ (J5 evaluation). Bio-GO-SHIP: checks reproduce Granite 16.86 / temperature 11.17 / Granite+T 16.60. Causal all KOs / C: j5 7.82 / 27.15 vs v3 5.13 / 11.63, Granite 13.99 / 44.16, temperature 8.06 / 39.07; j5+T 11.66 / 39.56 vs raw+T 12.34 / 39.39. Held-out blocks: j5 9.55 vs v3 5.47 (C 35.73 vs 16.48). Florida j5 - v3 eDNA causal -0.003 to -0.013 (18S -0.013 to -0.021), retro3 -0.021 to -0.025, SFER ties. CSVs in eval_results/biogoship_j5, stage2_j5; RESULTS headline 13. Pinned: Granite Florida R^2 0.25 here vs ~0.40 in the Granite project (different targets / split / metric); like-for-like rerun to build |
 | 2026-12-14 | 120371 / 120373 → 120375 → … → 120378 / 120376 | T2 prep 120371 ✅. T2 120373 started on gpu-02 after the prep, found busy GPUs and resubmitted itself (120375, …); now 120378 (j5b, excluding gpu-[02-04]). T1 resubmitted as 120376 (j5n, excluding gpu-0[2-4]). Both pending with ReqNodeNotAvail: gpu-a100 has 4 nodes; gpu-01 is drained (NHC: /local not mounted) and Slurm lists gpu-02/03/04 as idle although tah568's VLLM workers fill all their GPUs, i.e. they run outside Slurm. Nothing can train until the admins fix this. 120378 to wait on 120376 (one full-GPU job at a time) |
 | 2026-12-14 | 120368 → 120369 → 120370 → 120372 | T1 (submitted without --exclude) hit busy GPUs on gpu-02, gpu-03, gpu-04, then gpu-03 again; the check worked and stopped after 3 retries. All held by user tah568's VLLM workers (~77–80 GB per GPU, running 5–7 days). Retry 3 lost gpu-03 from the exclusion because --export split EXCLUDE=a,b at the comma; fixed (EXCLUDE passed through the environment). T2 prep 120371 running on gpu-06; T2 120373 pending (afterok:120371, afterany:120368). T1 to resubmit with --exclude=ptolemy-gpu-0[2-4] and 120373 re-pointed to it |
