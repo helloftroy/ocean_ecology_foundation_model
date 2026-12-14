@@ -590,9 +590,9 @@ Mean over the 7 eDNA families (nmf_k5/10/15/20, pc, phyto, taxon), retro3 window
   over components of the pooled OOF R^2, block / cruise / event date / 2024 hold-out:
   16S all 1,118 rows 0.440 / 0.378 / 0.421 / 0.157; paired 898 rows (in our evaluation set) 0.437 / 0.370 /
   0.425 / 0.268. 18S all 1,099 rows 0.394 / 0.338 / 0.373 / -1.200; paired 882 rows 0.392 / 0.338 / 0.373 /
-  -1.035 (18S NMF5 -10.9 in 2024: nearly absent that year; without it the 2024 values are near those of 16S).
-  Ridge reproduces the project's CatBoost numbers under its CV (0.404 / 0.422 / 0.343 for 16S), so the
-  probe is not the cause. The gap is the test: the same Granite model loses ~0.15-0.27 (16S) on a 2024
+  -1.035 (18S NMF5 -10.9 / -9.9 in 2024: nearly absent that year; without it 0.189 all rows / 0.227 paired).
+  Ridge matches or slightly exceeds the project's CatBoost numbers under its CV (16S CatBoost 0.404 event
+  date / 0.422 block / 0.343 cruise), so the probe is not the cause. The gap is the test: the same Granite model loses ~0.15-0.27 (16S) on a 2024
   hold-out, which is what our benchmark uses. Restricting to our 2018+ rows changes little.
 - Conclusion: the benchmark gives no reason to stop this training. Remaining caveat: Granite is
   scored on its own tile choice (whole 12.6 km tile mean-pooled); a sample-centred re-extraction is
