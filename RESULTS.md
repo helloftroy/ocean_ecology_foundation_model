@@ -1341,6 +1341,17 @@ test years; eDNA 70 cells, SFER 32 per split and window).** j5 E1 - v3 E1:
   (~0.01-0.02). T1 (natural share, Florida ~14.5 %) and T2 (corridors only) will show how the cost and gain
   move with the Florida share.
 
+**Why E1 is below Granite on Bio-GO-SHIP: diagnosis (built 2026-12-14, cluster runs D1-D4 pending).**
+Three candidate causes from your review: (1) temperature: Granite's input has an SST channel (OSTIA; its
+embedding recovers SST, biogoship_granite_kegg FIGURES.md) and adding in-situ T to Granite changes nothing
+(13.99 -> 13.80), while T closes ~60 % of the j5 - Granite gap (all KOs 7.82 -> 11.66 vs 13.99); (2) domain /
+normalisation (v3 uses Florida input statistics; j5's are fitted on Florida + corridors); (3) the protocol's
+32 PCs truncate a 512-dimension embedding (j5 pcs 0: 9.35). `--steps diagnose` scores Granite, raw, v3 and
+j5 E1 (also pooled over 5 x 5 and 11 x 11 cells) at 32 PCs and pcs 0, alone, + in-situ T and + MUR SST.
+First real number from the local test (C and De only, 1,202 tiles): Granite also gains from all dimensions,
+C 51.93 -> 53.99, De 19.72 -> 21.36, so pcs 0 must be applied to both sides; in-situ T adds nothing to
+Granite at pcs 0 either (C 53.98).
+
 ### Coastal check (a): PISCES vs measured SFER nutrients by bottom depth (2026-12-08)
 
 `scripts/pisces_vs_sfer.py` on `eval_results/stage2_n1/` (pisces_v3.npz from job 118948, the matched SFER

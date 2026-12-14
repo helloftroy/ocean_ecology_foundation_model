@@ -152,9 +152,11 @@ def _as_context(x: dict) -> dict:
     return x
 
 
-def _nb_cells(cell: tuple[int, int], n: int = 32) -> np.ndarray:
+def _nb_cells(cell: tuple[int, int], n: int = 32, radius: int = 1) -> np.ndarray:
+    """The (2 radius + 1)^2 cells around a cell, clipped at the tile edge (radius 1: the 3 x 3 cells)."""
     r, c = cell
-    return np.array([i * n + j for i in range(max(0, r - 1), min(n, r + 2)) for j in range(max(0, c - 1), min(n, c + 2))])
+    return np.array([i * n + j for i in range(max(0, r - radius), min(n, r + radius + 1))
+                     for j in range(max(0, c - radius), min(n, c + radius + 1))])
 
 
 def _raw_at(raw12: np.ndarray, wl: np.ndarray, nb: np.ndarray) -> np.ndarray:
@@ -209,6 +211,7 @@ class PointSet(torch.utils.data.Dataset):
                                  pace="drop" if pace == "drop" else "visible", selection="recent",
                                  include_300m=True, physics=physics, window_days=spec["days"], tiles=tiles)
         self.te = _obs_maker(cfg, stats=stats)
+        self.radii = [r for r in POOL_RADII if r != 1]   # copied: DataLoader workers may not share globals
 
     def __len__(self) -> int:
         return len(self.pts)
@@ -217,7 +220,7 @@ class PointSet(torch.utils.data.Dataset):
         r = self.pts.iloc[k]
         t = datetime.fromisoformat(str(r["time_utc"]).replace("Z", "+00:00")).timestamp() - self.offset
         s = self.seq.sequence_for_point(float(r["lat"]), float(r["lon"]), t)
-        item = {"k": k, "obs": [], "mode": "eval", "raw": np.full(len(MODIS_REF_WL), np.nan), "nb": None,
+        item = {"k": k, "obs": [], "mode": "eval", "raw": np.full(len(MODIS_REF_WL), np.nan), "nb": None, "nbs": {},
                 "n_obs": 0, "n_pace": 0, "span": np.nan}
         if s is None:
             return item
@@ -237,6 +240,8 @@ class PointSet(torch.utils.data.Dataset):
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", RuntimeWarning)
                 item["raw"] = np.nanmean(np.stack(raws), axis=0)
+        if obs:   # --pool-radii: E1 also averaged over larger neighbourhoods (e1r<radius>)
+            item["nbs"] = {r: _nb_cells(s["cell"], radius=r) for r in self.radii}
         item.update(obs=obs, nb=nb if obs else None, span=max(dts) if dts else np.nan, n_obs=sum(bool(o["cell_valid"][nb].any()) for o in obs),
                     n_pace=sum(bool(o["is_pace"] and o["cell_valid"][nb].any()) for o in obs))
         if self.physics:
@@ -248,13 +253,14 @@ class PointSet(torch.utils.data.Dataset):
 
 def _collate_points(items: list[dict]) -> tuple[dict | None, list[dict]]:
     keep = [it for it in items if it["obs"]]
-    meta = [{k: it[k] for k in ("k", "raw", "nb", "n_obs", "n_pace", "span")} for it in items]
+    meta = [{k: it[k] for k in ("k", "raw", "nb", "nbs", "n_obs", "n_pace", "span")} for it in items]
     return (collate(keep) if keep else None), meta
 
 
 @torch.no_grad()
-def _point_embeddings(model: Model, batch: dict, nbs: list[np.ndarray]) -> dict[str, np.ndarray]:
-    """E1, E2 (B/C/D), E3 averaged over the valid cells among each sample's 3 x 3 cells."""
+def _point_embeddings(model: Model, batch: dict, nbs: list[np.ndarray], wider: list[dict] | None = None) -> dict[str, np.ndarray]:
+    """E1, E2 (B/C/D), E3 averaged over the valid cells among each sample's 3 x 3 cells; with `wider`
+    ({radius: cells} per sample, --pool-radii), also E1 over those neighbourhoods as e1r<radius>."""
     z, gmask, _ = model.encode_context(batch)
     e1, m = model.embed_e1(batch, z, gmask)
     out = {"e1": e1, "e3": embed_e3(e1, z, gmask)}
@@ -270,6 +276,14 @@ def _point_embeddings(model: Model, batch: dict, nbs: list[np.ndarray]) -> dict[
             rows.append((e[b, idx].float() * w[:, None]).sum(0) / w.sum() if w.sum() > 0
                         else torch.full((e.shape[-1],), float("nan"), device=e.device))
         res[name] = torch.stack(rows).cpu().numpy().astype(np.float32)
+    for r in sorted({r for w in (wider or []) for r in w}):
+        e, rows = out["e1"], []
+        for b, w_nb in enumerate(wider):
+            idx = torch.as_tensor(w_nb[r], device=e.device)
+            w = m[b, idx].float()
+            rows.append((e[b, idx].float() * w[:, None]).sum(0) / w.sum() if w.sum() > 0
+                        else torch.full((e.shape[-1],), float("nan"), device=e.device))
+        res[f"e1r{r}"] = torch.stack(rows).cpu().numpy().astype(np.float32)
     return res
 
 
@@ -353,7 +367,7 @@ def embed(cfg, models: list[tuple[Model, dict]], out_dir: Path, tcfg: dict, wind
                         bt = to_device(bt, device)
                         for model, info in gmodels:
                             with torch.autocast(**amp):
-                                res = _point_embeddings(model, bt, [h["nb"] for h in has])
+                                res = _point_embeddings(model, bt, [h["nb"] for h in has], [h["nbs"] for h in has])
                             for name, arr in res.items():
                                 key = f"{info['run']}__{name}"
                                 if key not in feats:
@@ -534,6 +548,7 @@ def _metrics(y, p, binary: bool) -> dict:
 # of different sets can share a key) and one or more 2-D arrays named "<model>/<variant>". A sample
 # without a finite row is left out of `common`, so every feature set is scored on the same samples.
 EXTRA_FEATURES: list[Path] = []
+POOL_RADII: list[int] = [1]      # --pool-radii: E1 neighbourhoods (1 = the 3 x 3 cells; 2 = 5 x 5; 5 = 11 x 11)
 EMB_DIR: Path | None = None       # --embeddings-from TAG: read embeddings_*.npz of another evaluation
 # --concat "stage1_A/e1+stage1_D5/e1": feature sets made by joining existing ones column-wise (each column
 # is standardised by the probe, one ridge penalty for the whole vector). Named as given.

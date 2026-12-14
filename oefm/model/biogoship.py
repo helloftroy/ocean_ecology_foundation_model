@@ -247,6 +247,82 @@ def paired(cfg, out_dir: Path, windows, pcs: int = 32, sets_other=("e1",), log=p
         log(f"-> {out_dir / 'biogoship_paired.csv'}")
 
 
+def diagnose(cfg, out_dir: Path, windows, sst_file: Path, log=print) -> None:
+    """Why is E1 below Granite on Bio-GO-SHIP? Probe-side tests on one common set of paired tiles (every
+    embedding, in-situ temperature and satellite SST present), the bundle's protocol otherwise unchanged:
+      - all dimensions (pcs 0) vs the protocol's 32 PCs, for E1 and for Granite (512 dimensions both);
+      - in-situ temperature (+T) and satellite SST (+SST, MUR at the sample day; Granite's input has an SST
+        channel) as the same cubic spline, alone and added to each set, at 32 PCs and at pcs 0;
+      - E1 pooled over larger neighbourhoods (e1r2 = 5 x 5 cells, e1r5 = 11 x 11 ~ 13 km, Granite's tile is
+        12.6 km), when the embeddings were made with --pool-radii.
+    -> biogoship_diagnose.csv (same columns as biogoship_paired.csv)."""
+    import re
+
+    import pandas as pd
+
+    bundle = bundle_dir(cfg)
+    be = load_bench(bundle)
+    samples = sample_points(bundle)
+    tiles = pd.read_csv(bundle / "tiles.csv", index_col="tile_key")
+    members = {tk: str(v).split(";") for tk, v in tiles["sample_keys"].items()}
+    temp = tiles["temperature_c"]
+    sst = None
+    if sst_file.exists():
+        sv = pd.read_csv(sst_file)
+        sst = tile_features(samples, members, sv.set_index("key")[["sst_c"]]).reindex(tiles.index)[0]
+        ok = temp.notna() & sst.notna()
+        log(f"diagnose: satellite SST for {int(sst.notna().sum()):,} of {len(tiles):,} tiles; vs in-situ temperature "
+            f"r {np.corrcoef(temp[ok], sst[ok])[0, 1]:.3f}, mean difference (SST - in situ) "
+            f"{float((sst - temp)[ok].mean()):+.2f} C, |difference| median {float((sst - temp)[ok].abs().median()):.2f} C")
+    else:
+        log(f"diagnose: no {sst_file}; the +SST sets are skipped (run scripts/biogoship_sst.py)")
+    gran = be.load_features(bundle / "granite" / "tile_embeddings.npy", tiles)
+    res = []
+    for window in windows:
+        feats = sample_features(out_dir, window, "visible")
+        if not feats:
+            log(f"diagnose {window}: no embeddings_{window}_visible.npz")
+            continue
+        tf = {n: tile_features(samples, members, f).reindex(tiles.index) for n, f in feats.items()
+              if n == "raw" or re.search(r"/e1(r\d+)?$", n)}
+        keep = set(tiles.index[temp.notna()])
+        if sst is not None:
+            keep &= set(tiles.index[sst.notna()])
+        for f in tf.values():
+            keep &= set(f.index[f.notna().all(1)])
+        log(f"diagnose {window}: {len(keep):,} tiles with every set ({', '.join(tf)}), temperature"
+            f"{' and SST' if sst is not None else ''}")
+        covs = {"T": temp} | ({"SST": sst} if sst is not None else {})
+        runs = []   # (name, features, pcs, spline covariate or None)
+        for cn, cv in covs.items():
+            runs.append(({"T": "temperature", "SST": "sst"}[cn], pd.DataFrame({"c": cv}), 32, cn))
+        for name, f in [("granite", gran)] + [(n.replace("/", "_"), f) for n, f in tf.items()]:
+            pcs_list = [32] if name == "raw" else [32, 0]
+            for p in pcs_list:
+                tag = "" if p == 32 else "_pcs0"
+                runs.append((f"{name}{tag}", f, p, None))
+                for cn, cv in covs.items():
+                    runs.append((f"{name}{tag}+{cn}", plus_temperature(f, cv), p, cn))
+        for rname, f, p, cn in runs:
+            full = f"{rname}_{window}"
+            log(f"diagnose {full} (pcs {p})")
+            if cn is not None:
+                with with_temperature(be):
+                    part = be.run(bundle, f, full, TARGETS, p, keep)
+            else:
+                part = be.run(bundle, f, full, TARGETS, p, keep)
+            part["window"], part["pcs"], part["set"], part["feature_set"] = window, p, "diagnose", rname
+            res.append(part)
+    if not res:
+        return
+    d = pd.concat(res)
+    d.to_csv(out_dir / "biogoship_diagnose.csv", index=False)
+    log(f"-> {out_dir / 'biogoship_diagnose.csv'}")
+    log("Bio-GO-SHIP diagnose: explained % of non-technical variance")
+    log(d.pivot_table(index=["window", "feature_set"], columns="target", values="explained_of_nontechnical",
+                      sort=False)[TARGETS].mul(100).round(2).to_string())
+
+
 def pace_subset(cfg, out_dir: Path, windows, pcs: int = 32, log=print) -> None:
     import pandas as pd
 
@@ -566,7 +642,7 @@ def main(argv=None) -> None:
     ap.add_argument("--weights", default="final")
     ap.add_argument("--tag", default="stage1")
     ap.add_argument("--steps", nargs="+", default=["embed", "paired", "split", "pace", "extended", "report"],
-                    choices=["embed", "paired", "split", "pace", "extended", "report"])
+                    choices=["embed", "paired", "split", "pace", "extended", "report", "diagnose"])
     ap.add_argument("--no-temperature", action="store_true",
                     help="paired: leave out the in-situ temperature sets (temperature, granite+T, <run>/e1+T, raw+T)")
     ap.add_argument("--split-config", default="config/j5_florida_biogoship.yaml",
@@ -575,6 +651,12 @@ def main(argv=None) -> None:
     ap.add_argument("--pcs", type=int, default=32)
     ap.add_argument("--sets-other", nargs="+", default=["e1"],
                     help="embedding levels scored in windows other than causal (causal: all)")
+    ap.add_argument("--pool-radii", nargs="+", type=int, default=[1],
+                    help="embed: E1 also over (2 r + 1)^2 cells for each r > 1 (feature e1r<r>); 1 = the usual 3 x 3")
+    ap.add_argument("--paces", nargs="+", default=["visible", "drop"], help="embed: PACE settings")
+    ap.add_argument("--sst-file", default=None,
+                    help="diagnose: per-sample satellite SST (scripts/biogoship_sst.py; default "
+                         "<data_root>/eval_external/biogoship_sst.csv)")
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--limit", type=int, default=0)
@@ -608,7 +690,10 @@ def main(argv=None) -> None:
         follow_run_stats(cfg, models)       # each run's own statistics (J5); older runs: Florida's (stats_dir)
         (out_dir / "models.json").write_text(json.dumps([i for _, i in models], indent=1))
         pts = sample_points(bundle)[["key", "lat", "lon", "time_utc"]].drop_duplicates("key").reset_index(drop=True)
-        embed(cfg, models, out_dir, tcfg, args.windows, ["visible", "drop"], args.batch, args.workers, args.limit,
+        from . import evaluate as ev
+
+        ev.POOL_RADII = list(args.pool_radii)
+        embed(cfg, models, out_dir, tcfg, args.windows, args.paces, args.batch, args.workers, args.limit,
               points=pts)
     if "paired" in args.steps:
         paired(cfg, out_dir, args.windows, args.pcs, tuple(args.sets_other), use_temperature=not args.no_temperature)
@@ -621,6 +706,9 @@ def main(argv=None) -> None:
         pace_subset(cfg, out_dir, args.windows, args.pcs)
     if "extended" in args.steps:
         extended(cfg, out_dir, args.windows, args.pcs, tuple(args.sets_other))
+    if "diagnose" in args.steps:
+        sf = Path(args.sst_file) if args.sst_file else cfg.data_root / "eval_external" / "biogoship_sst.csv"
+        diagnose(cfg, out_dir, args.windows, sf)
     if "report" in args.steps:
         report(cfg, out_dir)
 

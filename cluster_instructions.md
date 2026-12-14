@@ -953,6 +953,50 @@ Paste back `grep -E "index v3|removed|done|failed|verified|tiled" logs/oefm_prep
 
 ---
 
+## Bio-GO-SHIP diagnosis (D1-D4, 2026-12-14) ▶️: why E1 is below Granite there
+
+Your review of RESULTS (2026-12-14), three explanations, tested on the probe side first (no training):
+1. Temperature: Granite's input has an SST channel (OSTIA; biogoship_granite_kegg FIGURES.md: SST is
+   recoverable from its embedding), our encoder is optical only. Granite + in-situ T = Granite (13.80 vs
+   13.99); T closes ~60 % of the j5 - Granite gap (7.82 -> 11.66 vs 13.99, causal all KOs).
+2. Domain / normalisation: s(lambda), m, sd are fitted per run on its training observations (normstats),
+   so v3 uses Florida statistics and j5 Florida + corridor statistics. D4 shows where Bio-GO-SHIP inputs
+   sit under each.
+3. The protocol keeps 32 of 64 PCs; E1 has 512 dimensions (effective rank ~120): pcs 0 helps (j5 7.82 ->
+   9.35). Granite also has 512 dimensions, so pcs 0 is applied to it too.
+
+What `--steps diagnose` scores (`biogoship_diagnose.csv`), on one common set of paired tiles per window:
+Granite, raw, v3 and j5 E1 (and e1r2 = 5 x 5 cells, e1r5 = 11 x 11 cells ~ 13 km, Granite's tile is
+12.6 km), each at 32 PCs and pcs 0, alone, + in-situ temperature and + MUR SST (both as the Granite
+project's cubic spline); temperature and SST alone. Reading: if j5 pcs 0 + SST with wider pooling reaches
+Granite, the encoder is fine and the gap was protocol + temperature; if not, the domain (T1 / T2) or an SST
+input view is next.
+
+```bash
+git pull
+# D1. embeddings with wider pooling (1g slice; PACE visible only)
+e=$(sbatch --parsable --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="v3_A_s1 j5_A_s1",TAG=j5pool,EXTRA="--batch 4 --pool-radii 1 2 5 --paces visible" cluster/biogoship_embed.sbatch)
+# D2. MUR SST at every benchmark sample (CPU; global MUR files in data/raw/mur_sst)
+s=$(sbatch --parsable --account=191001-366746 cluster/biogoship_sst.sbatch)
+# D3. score (CPU) once both are done
+sbatch --account=191001-366746 --gres=none --dependency=afterok:$e:$s --export=ALL,TAG=j5pool,STEPS="diagnose" cluster/biogoship_bench.sbatch
+echo "D1 $e  D2 $s"
+# D4. input normalisation check (login node, seconds; uses the J5 embeddings already on disk)
+/scratch/ptolemy/users/hmp278/envs/oefm/bin/python scripts/input_zscores.py \
+  --emb bgs=data_biogoship/runs/eval_j5/embeddings_causal_visible.npz florida=data/runs/eval_stage2_j5/embeddings_causal_visible.npz \
+  --stats v3=data/processed/global/tiles/v3/train_stats/pilot_florida_gulf j5=data/processed/global/tiles/v3/train_stats/j5_florida_biogoship \
+  --out data_biogoship/runs/eval_j5/input_zscores.csv
+```
+(D4: if a stats path is missing, `grep stats_dir data/runs/v3_A_s1/config.json data/runs/j5_A_s1/config.json`
+gives each run's directory; it holds normstats.json.)
+
+Paste back: the D2 log (SST coverage by year), the end of the D3 log (the diagnose table and the SST vs
+in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogoship_diagnose.csv` and
+`data_biogoship/runs/eval_j5/input_zscores.csv` to `eval_results/biogoship_diag/`.
+Notes: MUR covers the pilot years (3,290 days); pre-2018 cruises may lack SST and then drop out of the
+common tiles (the log says how many). Pooling is clipped at the 38.4 km tile edge.
+
 ## Granite fair test (G-fair, CPU, 2026-12-14) ▶️
 
 Question: our Florida benchmark scores Granite at ~0.25 R^2, the Granite project at ~0.40. Different
@@ -966,7 +1010,7 @@ project's rows (should give 16S 0.404 event date / 0.422 block / 0.343 cruise).
 ```bash
 # laptop (done 2026-12-14): python scripts/granite_fair.py prepare --root .. --out ../eval_results/granite_fair/granite_fair_inputs.npz
 # laptop -> cluster:
-scp ../eval_results/granite_fair/granite_fair_inputs.npz hmp278@<ptolemy login>:/scratch/ptolemy/users/hmp278/ocean_ecology_foundation_model/data/eval_external/
+scp ../eval_results/granite_fair/granite_fair_inputs.npz hmp278@ptolemy-login.arc.msstate.edu:/scratch/ptolemy/users/hmp278/ocean_ecology_foundation_model/data/eval_external/
 # cluster (login node, once; the job's partition has no internet):
 /scratch/ptolemy/users/hmp278/envs/oefm_gpu/bin/python -c "import catboost" || /scratch/ptolemy/users/hmp278/envs/oefm_gpu/bin/pip install catboost
 git pull
@@ -2183,6 +2227,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-14 | (laptop) | Bio-GO-SHIP diagnosis built from your review: `--steps diagnose` (pcs 0 for E1 and Granite, + in-situ T, + MUR SST, wider E1 pooling e1r2 / e1r5 via `--pool-radii`), scripts/biogoship_sst.py + cluster/biogoship_sst.sbatch, scripts/input_zscores.py. Diagnose tested locally on the real bundle with fake embeddings |
 | 2026-12-14 | (laptop) | G-fair built: scripts/granite_fair.py + cluster/granite_fair.sbatch; inputs file made (16S 1,118 rows, 913 in our evaluation set; 18S 1,099, 897). To run on CPU while the GPUs are blocked |
 | 2026-12-14 | 120283 / 120284 / 120285 | E1 + E2 ✅ (J5 evaluation). Bio-GO-SHIP: checks reproduce Granite 16.86 / temperature 11.17 / Granite+T 16.60. Causal all KOs / C: j5 7.82 / 27.15 vs v3 5.13 / 11.63, Granite 13.99 / 44.16, temperature 8.06 / 39.07; j5+T 11.66 / 39.56 vs raw+T 12.34 / 39.39. Held-out blocks: j5 9.55 vs v3 5.47 (C 35.73 vs 16.48). Florida j5 - v3 eDNA causal -0.003 to -0.013 (18S -0.013 to -0.021), retro3 -0.021 to -0.025, SFER ties. CSVs in eval_results/biogoship_j5, stage2_j5; RESULTS headline 13. Pinned: Granite Florida R^2 0.25 here vs ~0.40 in the Granite project (different targets / split / metric); like-for-like rerun to build |
 | 2026-12-14 | 120371 / 120373 → 120375 → … → 120378 / 120376 | T2 prep 120371 ✅. T2 120373 started on gpu-02 after the prep, found busy GPUs and resubmitted itself (120375, …); now 120378 (j5b, excluding gpu-[02-04]). T1 resubmitted as 120376 (j5n, excluding gpu-0[2-4]). Both pending with ReqNodeNotAvail: gpu-a100 has 4 nodes; gpu-01 is drained (NHC: /local not mounted) and Slurm lists gpu-02/03/04 as idle although tah568's VLLM workers fill all their GPUs, i.e. they run outside Slurm. Nothing can train until the admins fix this. 120378 to wait on 120376 (one full-GPU job at a time) |
