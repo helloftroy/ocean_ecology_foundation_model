@@ -1627,7 +1627,8 @@ optics and SST jointly can learn what a colour means in warm vs cold water, as G
 
 **Other things that could make Bio-GO-SHIP worse than Florida, not yet tested (2026-12-15).** For after
 J5T, or sooner if J5T does not close the gap. Code / config: the effective J5 and Florida configs differ only
-in phases and domain share (checked); the run configs to diff on the cluster (cluster_instructions.md, J5T).
+in phases and domain share, and the trained runs' train_config.json files differ only in fields J5 records
+(statistics path, config, domain share, stage-2 defaults: physics and nutrients off), so training was set up the same (checked 2026-12-15).
 1. Pixel position in the corridor tiles: the corridors use per-zone LAEA projections, Florida one projection.
    A geolocation error there would hit Bio-GO-SHIP only. Check: for the benchmark samples, the lat / lon of
    the chosen cell centre (from the tile's own geolocation, not the projection code) vs the sample position.
