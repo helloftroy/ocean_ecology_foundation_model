@@ -2312,6 +2312,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-15 | 120397 / 120427 / 120428 / 120429 | D3 120397 ✅ (finished 05:55, 2018+ tiles). 120427 (copy to biogoship_diagnose_2018plus.csv) ran: a --wrap job logs to slurm-120427.out in the repo, not logs/; 120428 started, which needs it to have succeeded. 120428 (diagnose + diagnose2, all tiles) running. F1 120429 ✅ (finished 22:45 Dec 14): files to copy back. T1 120431 running; T2 120432 and T3 120434 pending |
 | 2026-12-14 | 120434 | T3 j5_A_s1_60k submitted (60,000 steps, CHAIN=2, singleton: runs after T1 / T2) |
 | 2026-12-14 | 120422 | G-fair2 ✅ (finished 17:33). First look (18S ridge, paired rows with temperature): + T adds ~+0.02 to both Granite (block 0.391 -> 0.411) and ours (v3 0.489 -> 0.510), so ours + T still beats Granite + T by +0.10 / +0.16 / +0.17 (block / cruise / event date). Full tables in RESULTS.md (Granite benchmark, G-fair2): T adds +0.01 to +0.04 to both; ours + T beats Granite + T by +0.08 to +0.23; Granite adds to ours only on blocks (+0.005 to +0.029) |
 | 2026-12-14 | 120431 / 120432 | T1 j5n_A_s1 resubmitted as 120431, running (GPUs free again). T2 j5b_A_s1 resubmitted as 120432 (afterok prep, afterany 120431, CHAIN=1). T3 submitted as 120434. Check that 120376 / 120378 are gone (no duplicate T1 / T2) |
