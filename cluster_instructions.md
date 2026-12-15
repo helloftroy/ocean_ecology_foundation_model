@@ -969,7 +969,7 @@ Paste back `grep -E "index v3|removed|done|failed|verified|tiled" logs/oefm_prep
 
 ---
 
-## Bio-GO-SHIP diagnosis (D1-D4, 2026-12-14) ▶️ (D1 120395 ✅, D2 120396 ✅, D3 120397 running, D4 independent: run now): why E1 is below Granite there
+## Bio-GO-SHIP diagnosis (D1-D4, 2026-12-14) ▶️ (D1 120395 ✅, D2 120396 ✅, D3 120397 ✅ 2018+, D4 ✅; all-tile rerun + D5 in 120428): why E1 is below Granite there
 
 Your review of RESULTS (2026-12-14), three explanations, tested on the probe side first (no training):
 1. Temperature: Granite's input has an SST channel (OSTIA; biogoship_granite_kegg FIGURES.md: SST is
@@ -2312,6 +2312,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-15 | (laptop) | D3 2018+ (120397) and F1 (120429) recorded in RESULTS.md. D3: j5 E1 7.48 -> + SST 10.98 -> 11 x 11 + SST 11.43 vs Granite 12.77 (all KOs, 1,050 tiles); SST = in-situ T; pcs 0 does not combine with T. F1: SST +0.010-0.017, wind +0.005-0.008, sea level +0.009 (spatial), MLD ~0 added to E1. Pinned: physics (T and more) during training, decide after T1-T3. 120427 ran (wrap jobs log to slurm-<id>.out). Waiting: 120428 (all tiles, + diagnose2) |
 | 2026-12-15 | 120397 / 120427 / 120428 / 120429 | D3 120397 ✅ (finished 05:55, 2018+ tiles). 120427 (copy to biogoship_diagnose_2018plus.csv) ran: a --wrap job logs to slurm-120427.out in the repo, not logs/; 120428 started, which needs it to have succeeded. 120428 (diagnose + diagnose2, all tiles) running. F1 120429 ✅ (finished 22:45 Dec 14): files to copy back. T1 120431 running; T2 120432 and T3 120434 pending |
 | 2026-12-14 | 120434 | T3 j5_A_s1_60k submitted (60,000 steps, CHAIN=2, singleton: runs after T1 / T2) |
 | 2026-12-14 | 120422 | G-fair2 ✅ (finished 17:33). First look (18S ridge, paired rows with temperature): + T adds ~+0.02 to both Granite (block 0.391 -> 0.411) and ours (v3 0.489 -> 0.510), so ours + T still beats Granite + T by +0.10 / +0.16 / +0.17 (block / cruise / event date). Full tables in RESULTS.md (Granite benchmark, G-fair2): T adds +0.01 to +0.04 to both; ours + T beats Granite + T by +0.08 to +0.23; Granite adds to ours only on blocks (+0.005 to +0.029) |
