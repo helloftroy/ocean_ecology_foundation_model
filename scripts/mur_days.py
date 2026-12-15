@@ -10,6 +10,14 @@ written as .part and renamed after it opens with xarray.
         --have data/raw/mur_sst --out data/raw/mur_sst_extra --before 2017-11-03
 
 Credentials as for every NASA download (credentials.sh via cluster/env.sh, or ~/.netrc).
+
+--config-windows (J5 + SST training, 2026-12-15): also every day of the config's physics cube span
+(oefm.physics.physics_days: satellite windows and the per-region corridor windows, each with the 90-day
+physics lead), so the cube has SST on every training and evaluation day. --no-lead drops the lead (fewer
+files; early anchors of each window then see a partly empty physics history). --dry-run only counts.
+
+    OEFM_CONFIG=config/j5_florida_biogoship.yaml python scripts/mur_days.py --bundle ... --have data/raw/mur_sst \
+        --out data/raw/mur_sst_extra --before 2017-11-03 --config-windows --dry-run
 """
 
 from __future__ import annotations
@@ -74,7 +82,10 @@ def main(argv=None) -> None:
     ap.add_argument("--bundle", required=True)
     ap.add_argument("--have", nargs="*", default=[], help="directories already holding MUR files")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--before", default=None, help="only sample days before this date (YYYY-MM-DD)")
+    ap.add_argument("--before", default=None, help="only days before this date (YYYY-MM-DD)")
+    ap.add_argument("--config-windows", action="store_true", help="add every day of the config's physics span")
+    ap.add_argument("--no-lead", action="store_true", help="with --config-windows: without the physics lead")
+    ap.add_argument("--dry-run", action="store_true", help="count only")
     args = ap.parse_args(argv)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -82,11 +93,33 @@ def main(argv=None) -> None:
     for d in [*args.have, args.out]:
         have |= set(mur_files(Path(d)))
     days = sample_days(Path(args.bundle))
+    if args.config_windows:
+        from datetime import timedelta as td
+
+        from oefm.config import load_config
+        from oefm.physics import physics_days
+
+        cfg = load_config()
+        if args.no_lead:
+            cfg.raw.setdefault("time", {})["physical_lead_days"] = 0
+        extra = set()
+        for w in physics_days(cfg):
+            d = w.start
+            while d <= w.end:
+                extra.add(d)
+                d += td(days=1)
+        print(f"config {cfg.path.name}: physics span {len(extra):,} days", flush=True)
+        days = sorted(set(days) | extra)
     if args.before:
         days = [d for d in days if d < date.fromisoformat(args.before)]
     todo = [d for d in days if d not in have]
-    print(f"{len(days)} sample days, {len(days) - len(todo)} already present, {len(todo)} to download "
+    print(f"{len(days)} days, {len(days) - len(todo)} already present, {len(todo)} to download "
           f"(~{len(todo) * 0.68:.0f} GB)", flush=True)
+    if args.dry_run:
+        import collections
+
+        print("to download by year: " + ", ".join(f"{y} {n}" for y, n in sorted(collections.Counter(d.year for d in todo).items())))
+        return
     bad = []
     for i, d in enumerate(todo, 1):
         msg = fetch(d, out)

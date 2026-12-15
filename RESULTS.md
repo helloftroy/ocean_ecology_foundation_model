@@ -1617,12 +1617,33 @@ Reading order once D3 and D4 are back: if pcs 0 + SST + wider pooling brings j5 
 explain it and the fix is an SST input (or downstream SST); if a gap remains and D4 shows Bio-GO-SHIP inputs in
 the tails, cause 4 (T2 and global training address it); otherwise cause 5.
 
-**Pinned (2026-12-15, your call): temperature (and more physics) during training.** G-fair2 and D3 make the
-case for T in the model; P showed physics inside the encoder no better than downstream in Florida, but the
-open ocean may differ (an encoder trained on optics and SST jointly can learn what a colour means in warm vs
-cold water, as Granite does). Wait for T1 / T2 / T3, then decide the physics set from F1 and the
-Bio-GO-SHIP physics tests (SST + wind + sea level, maybe MLD), and test a J5-style run with that set as
-input against J5 + the same set downstream, on Bio-GO-SHIP and Florida.
+**Temperature in training (2026-12-15, your decision): J5T first, other physics later.** G-fair2 and D3 make
+the case for T in the model. J5T = J5 with MUR SST (+ error) as its only physics input, queued after T1 and
+ahead of T2 / T3 (cluster_instructions.md, J5T). Compare on Bio-GO-SHIP: J5T (with its SST) vs J5 + SST
+downstream vs Granite; J5T without SST (nophys) shows what the optics part learned. P (Florida) found
+physics inside the encoder no better than downstream; the open ocean may differ, since an encoder trained on
+optics and SST jointly can learn what a colour means in warm vs cold water, as Granite does. More physics
+(wind, sea level, MLD) after that, chosen from F1 and a Bio-GO-SHIP physics test.
+
+**Other things that could make Bio-GO-SHIP worse than Florida, not yet tested (2026-12-15).** For after
+J5T, or sooner if J5T does not close the gap. Code / config: the effective J5 and Florida configs differ only
+in phases and domain share (checked); the run configs to diff on the cluster (cluster_instructions.md, J5T).
+1. Pixel position in the corridor tiles: the corridors use per-zone LAEA projections, Florida one projection.
+   A geolocation error there would hit Bio-GO-SHIP only. Check: for the benchmark samples, the lat / lon of
+   the chosen cell centre (from the tile's own geolocation, not the projection code) vs the sample position.
+2. Observation recency: E1 uses the last valid observation within the causal window (median 10.1 days
+   before the sample, 90th percentile 25 days); Granite uses one matched scene (granite_match_day_gap in
+   samples.csv). Open-ocean conditions may decorrelate faster. Check: the gap to Granite by recency class.
+3. Coverage by latitude and season: high-latitude corridor samples (Southern Ocean, sub-polar Atlantic) have
+   low sun, ice and cloud; Florida has none of that. Check: the gap by latitude band.
+4. Sensor mix: corridor tiles may lean on different sensors than Florida (more MODIS / VIIRS, less OLCI or
+   PACE). Check: the share of observations per sensor in the benchmark samples vs Florida.
+5. Tile QC on clear water: the deferred flag policy was tuned on Florida; flags that fire on very clear or
+   glinty open water (e.g. straylight, high glint, low Lw) could drop or keep the wrong pixels. Check: flag
+   rates and valid fractions per corridor vs Florida.
+Items 2-4 need per-tile predictions from the benchmark (it reports aggregates); a small change to
+biogoship.py to keep them.
+
 
 ### Coastal check (a): PISCES vs measured SFER nutrients by bottom depth (2026-12-08)
 

@@ -122,6 +122,33 @@ def run_stats_dir(cfg, tcfg: dict | None) -> Path:
     return p if p.is_absolute() else REPO_ROOT / p
 
 
+def use_run_physics(cfg, models, log=print) -> Path | None:
+    """For runs with physics input: point the loader at the physics cube the run was trained with
+    (recorded as stage2.physics_path since J5T; else this config's) via OEFM_PHYSICS_PATH, and stop if it
+    does not exist (the loader would otherwise embed without physics, silently)."""
+    import os
+
+    from ..config import REPO_ROOT
+    from ..physics import physics_path
+
+    phys = [m for m, _ in models if getattr(m, "use_physics", False)]
+    if not phys:
+        return None
+    recs = {((getattr(m, "train_config", None) or {}).get("stage2") or {}).get("physics_path") for m in phys}
+    recs.discard(None)
+    if len(recs) > 1:
+        raise SystemExit(f"physics runs trained on different cubes {sorted(recs)}: embed them in separate jobs")
+    if recs:
+        p = Path(recs.pop())
+        p = p if p.is_absolute() else REPO_ROOT / p
+        os.environ["OEFM_PHYSICS_PATH"] = str(p)
+    p = physics_path(cfg)
+    if not p.exists():
+        raise SystemExit(f"physics run(s) but no physics cube at {p}")
+    log(f"physics input from {p}")
+    return p
+
+
 def follow_run_stats(cfg, models) -> bool:
     """When every run was normalised with the same statistics, make them this config's (so the PACE,
     amplitude and sensor steps use them too) and return True; False when the runs differ (embed then
@@ -339,6 +366,8 @@ def embed(cfg, models: list[tuple[Model, dict]], out_dir: Path, tcfg: dict, wind
             parts: list[tuple[dict, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
             # stage 2 P / PN: physics in the context unless --pace nophys (the same runs without physics)
             phys = pace != "nophys" and any(getattr(m, "use_physics", False) for m, _ in models)
+            if phys:
+                use_run_physics(cfg, models, log)
             # runs normalised with different statistics (J5 vs the Florida runs) read the points once per
             # statistics; the sample counts and raw reflectance come from the first group
             groups: dict[Path, list] = {}

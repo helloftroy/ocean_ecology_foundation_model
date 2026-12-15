@@ -129,6 +129,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("evalcover")
     ph = sub.add_parser("physics")
     ph.add_argument("--workers", type=int, default=0)
+    ph.add_argument("--raw-products", nargs="*", default=[],
+                    help="read these products from data/raw/<product> instead of the regional crops (e.g. mur_sst)")
     sub.add_parser("sequences")
     tg = sub.add_parser("targets")
     tg.add_argument("--workers", type=int, default=0)
@@ -534,7 +536,7 @@ def cmd_evalcover(cfg, args) -> None:
 def cmd_physics(cfg, args) -> None:
     from . import physics
 
-    physics.build(cfg, args.workers, log)
+    physics.build(cfg, args.workers, log, raw_products=args.raw_products)
 
 
 def cmd_sequences(cfg, args) -> None:

@@ -81,7 +81,12 @@ def tile_frames(cfg: Config, tile_ids=None) -> TileFrames:
 
 
 def physics_path(cfg: Config) -> Path:
+    """This config's physics cube; OEFM_PHYSICS_PATH overrides it (set by the evaluation to the cube a
+    physics run was trained with, e.g. J5T embedded under config/biogoship.yaml)."""
     from .loader import tile_store
+
+    if os.getenv("OEFM_PHYSICS_PATH"):
+        return Path(os.environ["OEFM_PHYSICS_PATH"])
 
     if tile_store(cfg) == "v3":
         from .tiling3 import v3_root
@@ -231,7 +236,43 @@ def _coarse(f, lat, lon, qlat, qlon, negate: bool) -> np.ndarray:
     return (-m if negate else m).astype("f4")
 
 
-def build(cfg: Config, workers: int = 0, log=print) -> Path:
+def physics_days(cfg: Config) -> list:
+    """The cube's day span: the physical windows (satellite windows + lead), plus, for configs with
+    per-region windows (the Bio-GO-SHIP corridors in J5), every region window extended back by the same lead.
+    J5 inherits the pilot's time block, so without the region windows its cube would start 2017-11."""
+    from datetime import timedelta
+
+    from .config import Window, merge_windows
+
+    lead = timedelta(days=int((cfg.raw.get("time") or {}).get("physical_lead_days", 0)))
+    rw = [Window(w.start - lead, w.end, w.names) for r in cfg.regions.values() for w in r.windows]
+    return merge_windows(list(cfg.physical_windows()) + rw)
+
+
+def raw_files(cfg: Config, product: str, day0, day1) -> list[str]:
+    """Raw (uncropped, e.g. global MUR) files of a product whose name starts with a date in [day0, day1], from
+    data/raw/<product> and data/raw/<product>_extra (scripts/mur_days.py); one file per name."""
+    import re
+
+    out, seen = [], set()
+    files = [f for d in (product, f"{product}_extra") for f in sorted((cfg.data_root / "raw" / d).rglob("*.nc*"))]
+    for f in files:
+        if f.name in seen or f.name.endswith(".part"):
+            continue
+        seen.add(f.name)
+        m = re.match(r"(\d{8})", f.name)
+        if m:
+            d = date(int(m.group(1)[:4]), int(m.group(1)[4:6]), int(m.group(1)[6:]))
+            if not day0 <= d <= day1:
+                continue
+        out.append(str(f))
+    return out
+
+
+def build(cfg: Config, workers: int = 0, log=print, raw_products: list[str] | None = None) -> Path:
+    """raw_products: read these products from their raw files (data/raw/<product>) instead of the regional
+    crops. For global sources and global tile sets (J5 + SST: MUR is global, the crops only cover Florida).
+    Each worker then holds one global field (MUR: ~5 GB as float64), so use few workers."""
     import zarr
 
     from .loader import tile_store
@@ -244,11 +285,16 @@ def build(cfg: Config, workers: int = 0, log=print) -> Path:
     pm = ProcessingManifest(cfg)
     rows = pm.db.execute("SELECT output_path, product FROM outputs WHERE step='crop' AND status='done'").fetchall()
     files = defaultdict(list)
+    raw_products = list(raw_products or [])
     for r in rows:
-        files[r["product"]].append(str(cfg.data_root / r["output_path"]))
-    phys_days = [w for w in cfg.physical_windows()]
+        if r["product"] not in raw_products:
+            files[r["product"]].append(str(cfg.data_root / r["output_path"]))
+    phys_days = physics_days(cfg)
     day0 = min(w.start for w in phys_days)
     day1 = max(w.end for w in phys_days)
+    for prod in raw_products:
+        files[prod] = raw_files(cfg, prod, day0, day1)
+        log(f"physics: {prod} from {len(files[prod]):,} raw files in data/raw/{prod}")
     nd = (day1 - day0).days + 1
     log(f"physics: {grid.n_tiles} tiles x {nd} days ({day0}..{day1}) x {len(dyn)} variables, {k}x{k} cells")
     jobs = []

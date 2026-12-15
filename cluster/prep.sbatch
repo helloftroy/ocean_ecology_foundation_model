@@ -16,6 +16,8 @@
 #   # a quick trial first (the first LIMIT files of crop and of tiles):
 #   sbatch --account=191001-366746 --export=ALL,LIMIT=40 cluster/prep.sbatch
 #
+# RAW_PRODUCTS="mur_sst": the physics step reads those products from data/raw (global files) instead of the crops
+# (J5T: OEFM_CONFIG=config/j5t_florida_biogoship_sst.yaml, WORKERS=6, --mem=240G; one MUR field is ~5 GB per worker).
 # STEPS (default "layout grid crop tiles examples evalcover physics sequences normstats"), WORKERS (default 28), LIMIT (default 0 = all).
 # No internet: runs on gpu-a100-mig7 (CPU only, no GPU requested); 'service' is for downloads only (2026-11-24).
 # Tiling v3 (catalog_v1, raw kept): STEPS=tiles3 (PER_PRODUCT=N for a trial on N granules per product,
@@ -36,7 +38,7 @@ for step in ${STEPS}; do
     tiles)    python -m oefm tiles --workers "${WORKERS}" --limit "${LIMIT}" ;;
     examples) python -m oefm examples --n 6 ;;
     evalcover) python -m oefm evalcover ;;
-    physics)  python -m oefm physics --workers "${WORKERS}" ;;
+    physics)  python -m oefm physics --workers "${WORKERS}" ${RAW_PRODUCTS:+--raw-products ${RAW_PRODUCTS}} ;;
     targets)  python -m oefm targets --workers "${WORKERS}" ;;   # PISCES targets from the downloaded files
     sequences) python -m oefm sequences ;;
     normstats) python -m oefm normstats ;;

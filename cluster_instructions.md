@@ -1013,6 +1013,57 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
+## J5T: J5 + satellite SST in training, ahead of T2 / T3 (2026-12-15) ▶️
+
+Your decision (2026-12-15): test optics + temperature in training against Granite (optics + SST in its input)
+before T2 / T3 and before a deeper audit; other physics later. J5T = J5 (same tiles, sequences, split,
+normalisation statistics, arm A, 30,000 steps) with stage-2 physics on and MUR SST (+ its error field) as
+the only physics variables (config/j5t_florida_biogoship_sst.yaml; physics dropout 0.3 as in P). Queue:
+T1 (running) -> J5T -> T2 -> T3.
+
+Data: the physics cube for every J5 tile (Florida + corridors) over 2011-06-01 to today (the corridor
+windows reach back to the 2011 cruises; each window with the 90-day physics lead), read straight from the
+global MUR files (`--raw-products mur_sst`; the regional crops only cover Florida). MUR is on disk from
+2017-11-03 plus the 130 sample days; the rest before that is downloaded first: ~700 days, ~470 GB (or
+NOLEAD=1: ~250 days, ~170 GB, early anchors in each window then see part of the 90-day history empty).
+The pre-2017 extra files can be deleted once the cube is built.
+
+```bash
+git pull
+scontrol hold 120432 120434                       # T2, T3 wait until J5T is queued
+df -h /scratch/ptolemy/users/hmp278               # room for ~470 GB?
+# count first (login node, seconds):
+OEFM_CONFIG=config/j5t_florida_biogoship_sst.yaml /scratch/ptolemy/users/hmp278/envs/oefm/bin/python scripts/mur_days.py \
+  --bundle data_biogoship/processed/regional/eval/benchmark_export --have data/raw/mur_sst --out data/raw/mur_sst_extra \
+  --before 2017-11-03 --config-windows --dry-run
+# 1. download (service), 2. SST cube (CPU, 6 workers: one global field is ~5 GB each), 3. train after T1
+m=$(sbatch --parsable --account=191001-366746 --export=ALL,OEFM_CONFIG=config/j5t_florida_biogoship_sst.yaml,CONFIG_WINDOWS=1 cluster/mur_days.sbatch)
+c=$(sbatch --parsable --account=191001-366746 --gres=none --dependency=afterok:$m \
+  --export=ALL,OEFM_CONFIG=config/j5t_florida_biogoship_sst.yaml,STEPS=physics,RAW_PRODUCTS=mur_sst,WORKERS=6 cluster/prep.sbatch)
+jt=$(sbatch --parsable --account=191001-366746 --dependency=afterok:$c,singleton \
+  --export=ALL,OEFM_CONFIG=config/j5t_florida_biogoship_sst.yaml,ARM=A,NAME=j5t_A_s1,OVERRIDES="data.tile_store=v3 stage2.physics=true",CHAIN=1 cluster/train.sbatch)
+scontrol update job 120432 Dependency=afterany:$jt      # T2 after J5T
+scontrol update job 120434 Dependency=afterany:120432   # T3 after T2
+scontrol release 120432 120434
+echo "MUR $m  cube $c  J5T $jt"
+```
+Checks: the cube log lists `sst` / `sst_error` with "days with data" near 100 % and "physics: mur_sst from N
+raw files"; the J5T training log header shows `overrides data.tile_store=v3 stage2.physics=true`, and its
+train_config.json has `stage2.n_physics_vars: 2` and `stage2.physics_path` ending in
+`physics/j5t_florida_biogoship_sst/physics_daily.zarr`.
+Evaluation (after training): Bio-GO-SHIP embed of j5_A_s1 and j5t_A_s1 with paces visible and nophys
+(J5T with and without its SST), then diagnose (+ SST downstream for J5); Florida E2 and G-fair the same.
+The embedding now reads the cube the run was trained with (train_config stage2.physics_path) and stops if it
+is missing; before this it would have silently embedded J5T without physics under config/biogoship.yaml.
+
+Code check you asked for (2026-12-15): the effective configs of J5 and the Florida-only run differ only in
+phase, the two v3 phases and the 0.5 / 0.5 domain share; satellite products, processing and the training
+config (train_stage1.yaml) are shared. To confirm on the runs themselves (seconds):
+```bash
+diff <(python -m json.tool data/runs/v3_A_s1/train_config.json) <(python -m json.tool data/runs/j5_A_s1/train_config.json)
+```
+Expected differences: run name, data.config, data.stats_dir, the tile phases / domain share. Paste anything else.
+
 ## MUR pre-2018 + D5 (interactions, SST field) on Bio-GO-SHIP, and F1 (Florida physics groups) (2026-12-14) ▶️ submitted (120425-120429)
 
 Replaces the earlier MUR-only chain (not submitted). All CPU / service; nothing waits for the GPUs.
@@ -2312,6 +2363,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-15 | (laptop) | J5T built (your decision: SST in training before T2 / T3): config/j5t_florida_biogoship_sst.yaml (SST + SST error as the only physics), physics build `--raw-products` (global MUR, both mur_sst folders) and a day span that includes the corridor windows (2011-06-01 on; pilot span unchanged), mur_days.py `--config-windows` / `--no-lead` / `--dry-run`, prep.sbatch RAW_PRODUCTS, train_config records stage2.physics_path, evaluation uses it and stops if missing. Tested locally: raw global MUR -> tile coarse cells within 0.03 K of the field (5 tiles incl. date line); J5 / stage-2 tests pass |
 | 2026-12-15 | (laptop) | D3 2018+ (120397) and F1 (120429) recorded in RESULTS.md. D3: j5 E1 7.48 -> + SST 10.98 -> 11 x 11 + SST 11.43 vs Granite 12.77 (all KOs, 1,050 tiles); SST = in-situ T; pcs 0 does not combine with T. F1: SST +0.010-0.017, wind +0.005-0.008, sea level +0.009 (spatial), MLD ~0 added to E1. Pinned: physics (T and more) during training, decide after T1-T3. 120427 ran (wrap jobs log to slurm-<id>.out). Waiting: 120428 (all tiles, + diagnose2) |
 | 2026-12-15 | 120397 / 120427 / 120428 / 120429 | D3 120397 ✅ (finished 05:55, 2018+ tiles). 120427 (copy to biogoship_diagnose_2018plus.csv) ran: a --wrap job logs to slurm-120427.out in the repo, not logs/; 120428 started, which needs it to have succeeded. 120428 (diagnose + diagnose2, all tiles) running. F1 120429 ✅ (finished 22:45 Dec 14): files to copy back. T1 120431 running; T2 120432 and T3 120434 pending |
 | 2026-12-14 | 120434 | T3 j5_A_s1_60k submitted (60,000 steps, CHAIN=2, singleton: runs after T1 / T2) |

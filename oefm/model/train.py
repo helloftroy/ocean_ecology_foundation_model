@@ -102,6 +102,8 @@ def main(argv=None) -> None:
         s2["physics_variables"] = [v["name"] for v in pz.attrs["variables"]]
         s2["physics_days"] = int(cfg.raw["training"]["sequence"]["physics_lookback_days"])
         s2["n_static"] = int(pz["static"].shape[1])
+        pp = physics_path(cfg)
+        s2["physics_path"] = str(pp.relative_to(REPO_ROOT)) if pp.is_relative_to(REPO_ROOT) else str(pp)
     run_dir = cfg.data_root / "runs" / (args.name or f"stage1_{arm}")
     run_dir.mkdir(parents=True, exist_ok=True)
     if main_proc:

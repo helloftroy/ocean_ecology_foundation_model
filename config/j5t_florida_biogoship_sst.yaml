@@ -1,0 +1,19 @@
+# J5T (2026-12-15): J5 (Florida + Bio-GO-SHIP corridors, share 0.5, arm A) with satellite SST as the only
+# physics input (stage2.physics=true at training). Tests "optics + temperature in training" against
+# Granite (optics + SST in its input) on Bio-GO-SHIP. Same tiles, sequences, split and normalisation
+# statistics as J5; only the physics cube is new (its own phase: v3/physics/j5t_florida_biogoship_sst/).
+# The cube is built from the global MUR files directly (python -m oefm physics --raw-products mur_sst):
+# the regional crops only cover Florida. Span: the pilot windows plus the corridor region windows, each
+# with the 90-day physics lead (oefm.physics.physics_days).
+extends: j5_florida_biogoship.yaml
+phase: j5t_florida_biogoship_sst
+processing:
+  stats_dir: data/processed/global/tiles/v3/train_stats/j5_florida_biogoship
+  physics:
+    coarse_cells: 4
+    context_tiles: 1
+    subsamples: 6
+    variables:
+      - {name: sst,        products: [mur_sst],                  candidates: [analysed_sst]}
+      - {name: sst_error,  products: [mur_sst],                  candidates: [analysis_error]}
+    static: []
