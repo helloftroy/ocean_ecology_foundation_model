@@ -259,7 +259,27 @@ def paired(cfg, out_dir: Path, windows, pcs: int = 32, sets_other=("e1",), log=p
         log(f"-> {out_dir / 'biogoship_paired.csv'}")
 
 
-def diagnose(cfg, out_dir: Path, windows, sst_file: Path, log=print) -> None:
+def year_tiles(tiles, years) -> set:
+    """Tiles whose mean sample time falls in [years[0], years[1]] (inclusive; None = open); all if years is None."""
+    import pandas as pd
+
+    if not years:
+        return set(tiles.index)
+    y = pd.to_datetime(tiles["sample_time_mean"], utc=True, errors="coerce").dt.year
+    lo, hi = years
+    ok = y.notna() & (y >= (lo if lo is not None else -10**9)) & (y <= (hi if hi is not None else 10**9))
+    return set(tiles.index[ok])
+
+
+def year_suffix(years) -> str:
+    if not years:
+        return ""
+    lo, hi = years
+    return f"_{lo or ''}-{hi or ''}"
+
+
+def diagnose(cfg, out_dir: Path, windows, sst_file: Path, log=print, pace: str = "visible",
+             years: tuple | None = None) -> None:
     """Why is E1 below Granite on Bio-GO-SHIP? Probe-side tests on one common set of paired tiles (every
     embedding, in-situ temperature and satellite SST present), the bundle's protocol otherwise unchanged:
       - all dimensions (pcs 0) vs the protocol's 32 PCs, for E1 and for Granite (512 dimensions both);
@@ -291,13 +311,13 @@ def diagnose(cfg, out_dir: Path, windows, sst_file: Path, log=print) -> None:
     gran = be.load_features(bundle / "granite" / "tile_embeddings.npy", tiles)
     res = []
     for window in windows:
-        feats = sample_features(out_dir, window, "visible")
+        feats = sample_features(out_dir, window, pace)
         if not feats:
-            log(f"diagnose {window}: no embeddings_{window}_visible.npz")
+            log(f"diagnose {window}: no embeddings_{window}_{pace}.npz")
             continue
         tf = {n: tile_features(samples, members, f).reindex(tiles.index) for n, f in feats.items()
               if n == "raw" or re.search(r"/e1(r\d+)?$", n)}
-        keep = set(tiles.index[temp.notna()])
+        keep = set(tiles.index[temp.notna()]) & year_tiles(tiles, years)
         if sst is not None:
             keep &= set(tiles.index[sst.notna()])
         for f in tf.values():
@@ -328,8 +348,9 @@ def diagnose(cfg, out_dir: Path, windows, sst_file: Path, log=print) -> None:
     if not res:
         return
     d = pd.concat(res)
-    d.to_csv(out_dir / "biogoship_diagnose.csv", index=False)
-    log(f"-> {out_dir / 'biogoship_diagnose.csv'}")
+    sfx = ("" if pace == "visible" else f"_{pace}") + year_suffix(years)
+    d.to_csv(out_dir / f"biogoship_diagnose{sfx}.csv", index=False)
+    log(f"-> {out_dir / f'biogoship_diagnose{sfx}.csv'}")
     log("Bio-GO-SHIP diagnose: explained % of non-technical variance")
     log(d.pivot_table(index=["window", "feature_set"], columns="target", values="explained_of_nontechnical",
                       sort=False)[TARGETS].mul(100).round(2).to_string())
@@ -338,7 +359,8 @@ def diagnose(cfg, out_dir: Path, windows, sst_file: Path, log=print) -> None:
 DIAG2_SETS = ("granite", "raw", "j5_A_s1/e1", "j5_A_s1/e1r5", "v3_A_s1/e1")
 
 
-def diagnose2(cfg, out_dir: Path, windows, sst_file: Path, interact: int = 10, log=print) -> None:
+def diagnose2(cfg, out_dir: Path, windows, sst_file: Path, interact: int = 10, log=print, pace: str = "visible",
+             years: tuple | None = None) -> None:
     """Follow-up to diagnose (tracker causes 8 and 9), on the same common tiles, at the protocol's 32 PCs:
       +TxPC / +SSTxPC  temperature (or SST) spline plus the products of the first `interact` PCs with it
                        (optics x temperature interactions; Granite learned optics and SST jointly)
@@ -363,13 +385,13 @@ def diagnose2(cfg, out_dir: Path, windows, sst_file: Path, interact: int = 10, l
     gran = be.load_features(bundle / "granite" / "tile_embeddings.npy", tiles)
     res = []
     for window in windows:
-        feats = sample_features(out_dir, window, "visible")
+        feats = sample_features(out_dir, window, pace)
         if not feats:
-            log(f"diagnose2 {window}: no embeddings_{window}_visible.npz")
+            log(f"diagnose2 {window}: no embeddings_{window}_{pace}.npz")
             continue
         tf = {n: tile_features(samples, members, f).reindex(tiles.index) for n, f in feats.items()
               if n == "raw" or (re.search(r"/e1(r\d+)?$", n) and n in DIAG2_SETS)}
-        keep = set(tiles.index[temp.notna()]) & set(sf.index[sf.notna().all(1)])
+        keep = set(tiles.index[temp.notna()]) & set(sf.index[sf.notna().all(1)]) & year_tiles(tiles, years)
         for f in tf.values():
             keep &= set(f.index[f.notna().all(1)])
         log(f"diagnose2 {window}: {len(keep):,} tiles with every set ({', '.join(tf)}), temperature and the SST field")
@@ -397,11 +419,19 @@ def diagnose2(cfg, out_dir: Path, windows, sst_file: Path, interact: int = 10, l
     if not res:
         return
     d = pd.concat(res)
-    d.to_csv(out_dir / "biogoship_diagnose2.csv", index=False)
-    log(f"-> {out_dir / 'biogoship_diagnose2.csv'}")
+    sfx = ("" if pace == "visible" else f"_{pace}") + year_suffix(years)
+    d.to_csv(out_dir / f"biogoship_diagnose2{sfx}.csv", index=False)
+    log(f"-> {out_dir / f'biogoship_diagnose2{sfx}.csv'}")
     log("Bio-GO-SHIP diagnose2: explained % of non-technical variance")
     log(d.pivot_table(index=["window", "feature_set"], columns="target", values="explained_of_nontechnical",
                       sort=False)[TARGETS].mul(100).round(2).to_string())
+
+
+def diag_years(args):
+    if not args.diag_years:
+        return None
+    lo, hi = (None if v == "-" else int(v) for v in args.diag_years)
+    return lo, hi
 
 
 def pace_subset(cfg, out_dir: Path, windows, pcs: int = 32, log=print) -> None:
@@ -735,6 +765,11 @@ def main(argv=None) -> None:
     ap.add_argument("--pool-radii", nargs="+", type=int, default=[1],
                     help="embed: E1 also over (2 r + 1)^2 cells for each r > 1 (feature e1r<r>); 1 = the usual 3 x 3")
     ap.add_argument("--paces", nargs="+", default=["visible", "drop"], help="embed: PACE settings")
+    ap.add_argument("--diag-pace", default="visible",
+                    help="diagnose / diagnose2: score embeddings_<window>_<pace>.npz (e.g. modis: MODIS-only context); "
+                         "output biogoship_diagnose[2]_<pace>.csv")
+    ap.add_argument("--diag-years", nargs=2, default=None, metavar=("FROM", "TO"),
+                    help="diagnose / diagnose2: only tiles sampled in these years ('-' = open), e.g. 2018 -")
     ap.add_argument("--sst-file", default=None,
                     help="diagnose: per-sample satellite SST (scripts/biogoship_sst.py; default "
                          "<data_root>/eval_external/biogoship_sst.csv)")
@@ -789,10 +824,10 @@ def main(argv=None) -> None:
         extended(cfg, out_dir, args.windows, args.pcs, tuple(args.sets_other))
     if "diagnose" in args.steps:
         sf = Path(args.sst_file) if args.sst_file else cfg.data_root / "eval_external" / "biogoship_sst.csv"
-        diagnose(cfg, out_dir, args.windows, sf)
+        diagnose(cfg, out_dir, args.windows, sf, pace=args.diag_pace, years=diag_years(args))
     if "diagnose2" in args.steps:
         sf = Path(args.sst_file) if args.sst_file else cfg.data_root / "eval_external" / "biogoship_sst.csv"
-        diagnose2(cfg, out_dir, args.windows, sf)
+        diagnose2(cfg, out_dir, args.windows, sf, pace=args.diag_pace, years=diag_years(args))
     if "report" in args.steps:
         report(cfg, out_dir)
 

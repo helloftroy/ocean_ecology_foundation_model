@@ -1476,10 +1476,11 @@ each:
 | 5 | Less optical signal to extract: open-ocean Rrs varies mostly with chlorophyll over a narrow range, while basin-scale community change follows temperature and nutrients that Rrs barely sees; Florida's coastal gradients (turbidity, CDOM, depth) are optically rich | If 1-4 leave E1 ~ raw while Granite + SST stays ahead, the residual is this; Granite + E1 concatenated in D3-style scoring would show whether E1 adds to SST | open |
 | 6 | Hard test design: leave-one-cruise-out across basins on 1,215 tiles makes each held-out cruise an extrapolation | J5 split table (seen vs unseen places) | not the main cause: the gap is there on seen and unseen tiles alike (j5 reaches 52 % of Granite on train tiles, 61 % on geo_test) |
 | 7 | Encoder concatenated with Granite: does Granite carry something E1 misses? | G-fair2 concat (Florida) | ✅ (120422): little. + Granite helps only on 12.6 km blocks (+0.005 to +0.029), ~0 across cruises / event dates, about the size of T's gain: Granite's extra over E1 looks like temperature. Bio-GO-SHIP version still open (D5 does not include it) |
-| 8 | Optics x temperature interactions: Granite was pretrained on optics and SST jointly, so a colour can mean different things in warm and cold water; E1 + T in a ridge is additive and cannot form that | Bio-GO-SHIP: ridge with E1-PC x T interaction terms (cheap), CatBoost on [E1, T] for the summary targets (C, De); Florida: G-fair2 CatBoost rows already allow interactions | built: D5 (`--steps diagnose2`, + T x PC and + SST x PC, first 10 PCs); to submit. Local test with real Granite (C / De only, fake SST field): Granite + T x PC 52.78 / 20.22 vs Granite 51.93 / 19.72 |
-| 9 | SST as a field, not a point: Granite sees SST over the 12.6 km tile (fronts, gradients); the probe gets one value | MUR over the tile: mean, standard deviation, mean gradient magnitude (scripts/biogoship_sst.py now writes sst_sd_c and sst_grad_c_per_km) | built: D5 + SSTf; to submit with the D2 rerun |
+| 8 | Optics x temperature interactions: Granite was pretrained on optics and SST jointly, so a colour can mean different things in warm and cold water; E1 + T in a ridge is additive and cannot form that | Bio-GO-SHIP: ridge with E1-PC x T interaction terms (cheap), CatBoost on [E1, T] for the summary targets (C, De); Florida: G-fair2 CatBoost rows already allow interactions | ✅ D5 (120428, all tiles): interactions help Granite (+0.7) but hurt E1 and raw (j5 + T x PC 10.46 vs + SST 11.82); test inside training = J5T. Local test with real Granite (C / De only, fake SST field): Granite + T x PC 52.78 / 20.22 vs Granite 51.93 / 19.72 |
+| 9 | SST as a field, not a point: Granite sees SST over the 12.6 km tile (fronts, gradients); the probe gets one value | MUR over the tile: mean, standard deviation, mean gradient magnitude (scripts/biogoship_sst.py now writes sst_sd_c and sst_grad_c_per_km) | ✅ D5 (120428): no gain over plain SST (j5 11.62 vs 11.82); not the cause |
 | 10 | Mixing and upwelling (the physical route to nutrient regime; N1's C gain hinted at it): MLD (sample day, 30-day max), wind speed / stress curl (Ekman pumping), SLA / ADT and geostrophic flow (eddies, fronts) | Florida: per-group ablation of the downstream physics already on disk (below); Bio-GO-SHIP: these fields at the corridor samples (needs a check of what the CMEMS / CCMP downloads cover outside Florida: CMEMS was subset to the pilot domain, so probably a new point extraction) | F1 ✅ (120429, Florida): SST +0.010 to +0.017, wind +0.005 to +0.008, sea level +0.009 on spatial splits, non-temperature drivers together +0.013 to +0.026 on held-out stations / blocks; MLD adds ~0 to E1 in Florida. On disk: CCMP global (102 GB, 2017-11 on); CMEMS sea level, currents and GLORYS MLD are Florida subsets, so Bio-GO-SHIP needs a point extraction (after F1) |
 | 11 | Nutrient regime directly: an upper bound for what physics can proxy | Bio-GO-SHIP: GO-SHIP bottle nutrients by expocode (CCHDO, public) or a WOA monthly nutrient climatology at each sample | idea |
+| 12 | Era / sensor: E1 loses to raw reflectance on the 2016 tiles (P18, I09N; MODIS + VIIRS era, no PACE, little OLCI), wins on 2018+ | D6: MODIS-only context (`--paces modis`), scored on all tiles and on 2018+ | to submit |
 
 **D4: where the inputs sit under each run's normalisation (scripts/input_zscores.py, 2026-12-14; causal
 3 x 3 Rrs stored with the J5 embeddings: Bio-GO-SHIP 1,665 samples, Florida evaluation 9,991;
@@ -1562,6 +1563,47 @@ Reading (causal, 2018+ tiles):
 - **With SST on both sides, E1 is above raw** (j5 + SST 10.98 vs raw + SST 8.76; v3 8.52 ~ raw). On these
   tiles the encoder adds information beyond the reflectance, but only when trained on corridors.
 - **Corridor training is the largest single gain**: v3 + SST 8.52 -> j5 + SST 10.98.
+
+**D3 + D5 on all tiles (job 120428, 2026-12-16; eval_results/biogoship_diag/biogoship_diagnose.csv,
+biogoship_diagnose2.csv).** MUR now covers every sample, so 1,162 tiles (causal; 1,160 retro), incl. the 118
+tiles from 2016 (P18 64, I09N 54; the 2011-2014 cruises have no paired tiles). % of non-technical variance,
+causal:
+
+| set | all KOs | C | De | A | B | D | Dp |
+|---|---|---|---|---|---|---|---|
+| temperature alone | 8.06 | 39.07 | 18.57 | 4.20 | 7.30 | 3.79 | 4.07 |
+| MUR SST alone | 8.56 | 42.08 | 18.42 | 4.31 | 7.70 | 4.14 | 4.27 |
+| SST field alone (SST + box SD + gradient) | 8.10 | 41.02 | 18.01 | 4.00 | 7.40 | 3.77 | 3.85 |
+| Granite | 13.99 | 44.16 | 18.08 | 10.70 | 9.55 | 11.63 | 13.17 |
+| Granite + SST | 13.96 | 43.45 | 18.22 | 10.84 | 9.45 | 11.41 | 13.37 |
+| Granite pcs 0 | 14.55 | 46.21 | 19.50 | 10.59 | 10.23 | 12.12 | 13.48 |
+| Granite + T x PC | 14.70 | 43.79 | 18.84 | 11.79 | 10.04 | 12.50 | 14.73 |
+| raw | 5.19 | 15.26 | 8.79 | 2.83 | 3.86 | 6.05 | 4.57 |
+| raw + SST | 12.58 | 42.17 | 20.08 | 8.17 | 8.97 | 10.00 | 10.74 |
+| v3 E1 + SST | 9.74 | 37.13 | 19.04 | 6.08 | 7.63 | 6.30 | 5.76 |
+| j5 E1 | 7.82 | 27.15 | 15.75 | 4.28 | 5.64 | 6.58 | 4.25 |
+| j5 E1 + SST | 11.82 | 41.58 | 19.58 | 8.21 | 7.82 | 8.48 | 9.71 |
+| j5 E1 + SST field | 11.62 | 41.58 | 19.42 | 8.04 | 7.66 | 8.18 | 9.34 |
+| j5 E1 + T x PC | 10.46 | 35.33 | 19.07 | 6.97 | 7.23 | 7.65 | 6.56 |
+| j5 E1 11 x 11 + SST | 12.19 | 41.49 | 19.32 | 8.46 | 7.68 | 8.94 | 9.95 |
+| j5 E1 11 x 11 pcs 0 + SST | 10.10 | 29.56 | 17.75 | 6.81 | 7.13 | 8.49 | 7.11 |
+
+Reading:
+- **On all tiles raw reflectance + SST (12.58) beats j5 E1 + SST (11.82) and even 11 x 11 + SST (12.19)**;
+  on the 2018+ tiles it was the other way round (j5 + SST 10.98, 11 x 11 + SST 11.43 vs raw + SST 8.76).
+  The 118 tiles from the two 2016 cruises (P18 eastern Pacific, I09N Indian Ocean) flip it: there E1 loses to
+  the plain reflectance. **New lead: E1 is weak in 2016.** 2016 had MODIS-Aqua and VIIRS-SNPP but no PACE and
+  little or no OLCI (OLCI-A data from mid / late 2016), while training and the 2018+ tiles are dominated by
+  OLCI and VIIRS. Either the encoder handles MODIS / VIIRS-only contexts poorly in the open ocean, or the 2016
+  corridor tiles differ (processing, QC). Test D6 (cluster_instructions.md): embed with MODIS-only context
+  and score all tiles and 2018+ tiles.
+- **The gap to Granite on all tiles: 1.8 points (12.19 vs 13.99, 87 %)**, from 6.2 for j5 alone.
+- **SST field adds nothing beyond plain SST** (j5 + SST field 11.62 vs + SST 11.82; alone 8.10 vs 8.56).
+  Tracker cause 9: not the cause.
+- **Optics x T interactions in the ridge help Granite (+0.7: 14.70) but hurt ours and raw** (j5 10.46 vs
+  11.82 with plain SST). Granite's leading PCs carry structure that interacts with temperature; ours do not,
+  at least not linearly. Cause 8: the probe cannot add it for E1; J5T (trained with SST) is the test.
+- **pcs 0 again fails with SST** (j5 11 x 11 pcs 0 + SST 10.10 vs 32 PCs 12.19).
 
 **Physics added downstream in Florida, per assay (stage2_p robust_rotate.csv, causal, year rotation, mean of
 family medians; computed 2026-12-14).** physics/all = the 13 variables (sample day + 30-day mean) + 30-day max
