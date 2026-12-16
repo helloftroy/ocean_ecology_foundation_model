@@ -1035,7 +1035,7 @@ Paste back: `tail -60` of the T1 training log (last losses, effective rank), the
 copy `data_biogoship/runs/eval_j5n/biogoship_*.csv` to `eval_results/biogoship_j5n/` and
 `data/runs/eval_stage2_j5n/*.csv` to `eval_results/stage2_j5n/`.
 
-## D6: is E1 weak with MODIS / VIIRS-only contexts? (2026-12-16) ▶️
+## D6: is E1 weak with MODIS / VIIRS-only contexts? (2026-12-16) ▶️ submitted: embed 120501, diagnose all tiles 120502, 2018+ 120503
 
 All-tile D3 (120428): raw + SST beats j5 + SST once the 118 tiles from the 2016 cruises are in (12.58 vs
 11.82); on 2018+ tiles j5 wins (10.98 vs 8.76). 2016 had no PACE and little OLCI. Test: the same embeddings
@@ -2418,6 +2418,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-16 | 120497 / 120501-120503 | Queue clear (no stray T2 120433). 120497 = J5T's CHAIN follow-on (cancels itself when J5T completes). D6 submitted: MODIS-only embed 120501 (1g slice), diagnose all tiles 120502 and 2018+ 120503 (after it). Running beside J5T: E1n embed 120498 (-> bench 120499), E2n 120500 |
 | 2026-12-16 | 120431 / 120498-120500 | T1 j5n_A_s1 log: 30,000 steps in 33.29 h, 32.1 seq/s (J5 24.8), loader wait 33.8 %, 26.3 GB; last losses 0.37-0.86 (OLCI 0.62-1.99, VIIRS 0.18-0.66, MODIS 0.17-0.68, PACE 0.05-1.14); effective rank E1 101-111 (last 101.2; J5 112.2). E1n embed 120498, bench 120499 (after it), E2n 120500 submitted. To check: the original T2 submit (probably 120433) must not still be queued beside 120495 |
 | 2026-12-16 | 120431 / 120479 | T1 j5n_A_s1 ✅ completed in 33.3 h (Dec 14 17:27 to Dec 16 ~02:50; peak RSS 95 GB). J5T j5t_A_s1 (120479) started Dec 16 10:14 on gpu-a100. T1 evaluation commands added (E1n / E2n). Cube 120478 peak RSS 176 GB of 256 GB (6 workers) |
 | 2026-12-16 | 120428 | D3 + D5 on all tiles ✅ (1,162 tiles): j5 E1 11 x 11 + SST 12.19 vs Granite 13.99; raw + SST 12.58 beats j5 + SST 11.82 once the 2016 tiles are in (2018+: j5 ahead); SST field and T x PC interactions do not help E1. Built D6 (MODIS-only context, `--diag-pace`, `--diag-years`). RESULTS.md: J5 tracker |
