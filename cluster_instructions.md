@@ -1013,6 +1013,28 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
+## T1 evaluation: J5n (natural proportions) vs J5 (2026-12-16) ▶️
+
+T1 j5n_A_s1 finished (120431, 33.3 h). Same two benchmarks as J5 (E1 Bio-GO-SHIP, E2 Florida), plus the
+diagnose step so j5n gets + SST and 11 x 11 pooling like j5. Both embeds use the 1g slice (they and D6 queue
+for it one after another); scoring is CPU.
+
+```bash
+git pull
+# E1n. Bio-GO-SHIP: embed (1g slice), then score (CPU): paired / split / extended / report, and diagnose (+ SST, pooling)
+e=$(sbatch --parsable --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="j5_A_s1 j5n_A_s1",TAG=j5n,EXTRA="--batch 4 --pool-radii 1 5" cluster/biogoship_embed.sbatch)
+sbatch --account=191001-366746 --gres=none --dependency=afterok:$e \
+  --export=ALL,TAG=j5n,STEPS="paired split extended report diagnose" cluster/biogoship_bench.sbatch
+# E2n. Florida (1g slice): same settings as E2 (stage2_j5)
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="v3_A_s1 j5_A_s1 j5n_A_s1",TAG=stage2_j5n,EXTRA="--batch 4 --windows causal retro retro1 retro3 seasonal --steps embed probes robust --robust rotate bootstrap spatial --extra-features data/eval_external/physics_v3.npz --concat v3_A_s1/e1+physics/all j5_A_s1/e1+physics/all j5n_A_s1/e1+physics/all" cluster/evaluate.sbatch
+echo "E1n embed $e"
+```
+Paste back: `tail -60` of the T1 training log (last losses, effective rank), the end of the E1n bench log;
+copy `data_biogoship/runs/eval_j5n/biogoship_*.csv` to `eval_results/biogoship_j5n/` and
+`data/runs/eval_stage2_j5n/*.csv` to `eval_results/stage2_j5n/`.
+
 ## D6: is E1 weak with MODIS / VIIRS-only contexts? (2026-12-16) ▶️
 
 All-tile D3 (120428): raw + SST beats j5 + SST once the 118 tiles from the 2016 cruises are in (12.58 vs
@@ -1035,7 +1057,7 @@ Copy back from `data_biogoship/runs/eval_j5pool/`: `biogoship_diagnose_modis.csv
 (and the embed log tail: samples with a valid MODIS observation). The visible 2018+ table already exists
 (`biogoship_diagnose_2018plus.csv`).
 
-## J5T: J5 + satellite SST in training, ahead of T2 / T3 (2026-12-15) ▶️ MUR 120476 ✅, cube 120478 ✅, J5T 120479 waiting for T1; T2 120495, T3 120496 after it
+## J5T: J5 + satellite SST in training, ahead of T2 / T3 (2026-12-15) ▶️ MUR 120476 ✅, cube 120478 ✅, J5T 120479 running (from Dec 16 10:14); T2 120495, T3 120496 after it
 
 Your decision (2026-12-15): test optics + temperature in training against Granite (optics + SST in its input)
 before T2 / T3 and before a deeper audit; other physics later. J5T = J5 (same tiles, sequences, split,
@@ -2396,6 +2418,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-16 | 120431 / 120479 | T1 j5n_A_s1 ✅ completed in 33.3 h (Dec 14 17:27 to Dec 16 ~02:50; peak RSS 95 GB). J5T j5t_A_s1 (120479) started Dec 16 10:14 on gpu-a100. T1 evaluation commands added (E1n / E2n). Cube 120478 peak RSS 176 GB of 256 GB (6 workers) |
 | 2026-12-16 | 120428 | D3 + D5 on all tiles ✅ (1,162 tiles): j5 E1 11 x 11 + SST 12.19 vs Granite 13.99; raw + SST 12.58 beats j5 + SST 11.82 once the 2016 tiles are in (2018+: j5 ahead); SST field and T x PC interactions do not help E1. Built D6 (MODIS-only context, `--diag-pace`, `--diag-years`). RESULTS.md: J5 tracker |
 | 2026-12-16 | 120478 | J5T SST cube ✅ (Dec 15 14:51-20:08, 6 workers): mur_sst from 4,117 raw files (3,290 archive + 130 sample days + 697 corridor-window days); 12,544 tiles (Florida + corridors; T2's corridor set alone is 12,328) x 5,677 days (2011-06-01 to 2026-12-15) x 2 variables; sst / sst_error days with data 72.5 % each (the gaps between the 2011-2017 cruise windows have no files, as planned). J5T 120479 clear to start |
 | 2026-12-16 | 120495 / 120496 | T2 j5b_A_s1 resubmitted as 120495 (afterany J5T 120479 + singleton), T3 j5_A_s1_60k as 120496 (afterany T2 + singleton); 120434 cancelled. Cube 120478 finished Dec 15 20:08; its physics lines to check before J5T starts |
