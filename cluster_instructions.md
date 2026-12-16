@@ -1057,6 +1057,7 @@ t3=$(sbatch --parsable --account=191001-366746 --dependency=afterany:$t2,singlet
   --export=ALL,OEFM_CONFIG=config/j5_florida_biogoship.yaml,ARM=A,NAME=j5_A_s1_60k,OVERRIDES="data.tile_store=v3 optim.steps=60000",CHAIN=2 cluster/train.sbatch)
 echo "T2 $t2  T3 $t3"
 ```
+Resubmitted 2026-12-16: T2 120495, T3 120496.
 Checks: the cube log lists `sst` / `sst_error` with "days with data" near 100 % and "physics: mur_sst from N
 raw files"; the J5T training log header shows `overrides data.tile_store=v3 stage2.physics=true`, and its
 train_config.json has `stage2.n_physics_vars: 2` and `stage2.physics_path` ending in
@@ -2373,6 +2374,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-16 | 120495 / 120496 | T2 j5b_A_s1 resubmitted as 120495 (afterany J5T 120479 + singleton), T3 j5_A_s1_60k as 120496 (afterany T2 + singleton); 120434 cancelled. Cube 120478 finished Dec 15 20:08; its physics lines to check before J5T starts |
 | 2026-12-16 | 120432 / 120434 / 120478 / 120479 | Queue repair. T2 120432 vanished without a log (never started; most likely its old afterok on the T2 prep job became unsatisfiable and Slurm dropped it). T3 120434 then lost its dependency (null) and is stuck on its old exclude list (gpu-0[2-4]; gpu-01 drained); clearing the list would have started it at once beside T1, so it is cancelled. Cube 120478 already gone from the queue and J5T 120479 waits only on singleton (T1): the cube ended OK (afterok met); check its log before J5T starts. T2 / T3 resubmitted behind J5T with afterany + singleton, no exclude |
 | 2026-12-16 | 120476 | MUR for the J5T windows ✅: 697 days downloaded, 0 missing (data/raw/mur_sst_extra). 120479 (J5T) and 120434 (T3) pending, reason Dependency + ReqNodeNotAvail: the dependency part is expected (cube 120478, singleton behind T1; T3 behind T2); ReqNodeNotAvail to check (exclude list or a reservation) |
 | 2026-12-15 | 120476 / 120478 / 120479 | J5T chain submitted: MUR download for the corridor windows 120476 (service), SST cube 120478 (after it), J5T training j5t_A_s1 120479 (after the cube, singleton behind T1). T2 120432 to follow J5T, T3 120434 to follow T2. Code check ✅: train_config.json of v3_A_s1 vs j5_A_s1 differs only in what J5 recorded and v3 predates (data.stats_dir, data.config, data.domain_share, the stage2 block with physics false / nutrients false = the defaults v3 trained with); model, optim, loss, data settings identical |
