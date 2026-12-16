@@ -1013,7 +1013,7 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## J5T: J5 + satellite SST in training, ahead of T2 / T3 (2026-12-15) ▶️ submitted: MUR 120476, cube 120478, J5T 120479
+## J5T: J5 + satellite SST in training, ahead of T2 / T3 (2026-12-15) ▶️ MUR 120476 ✅, cube 120478 ✅, J5T 120479 waiting for T1; T2 120495, T3 120496 after it
 
 Your decision (2026-12-15): test optics + temperature in training against Granite (optics + SST in its input)
 before T2 / T3 and before a deeper audit; other physics later. J5T = J5 (same tiles, sequences, split,
@@ -2374,6 +2374,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-16 | 120478 | J5T SST cube ✅ (Dec 15 14:51-20:08, 6 workers): mur_sst from 4,117 raw files (3,290 archive + 130 sample days + 697 corridor-window days); 12,544 tiles (Florida + corridors; T2's corridor set alone is 12,328) x 5,677 days (2011-06-01 to 2026-12-15) x 2 variables; sst / sst_error days with data 72.5 % each (the gaps between the 2011-2017 cruise windows have no files, as planned). J5T 120479 clear to start |
 | 2026-12-16 | 120495 / 120496 | T2 j5b_A_s1 resubmitted as 120495 (afterany J5T 120479 + singleton), T3 j5_A_s1_60k as 120496 (afterany T2 + singleton); 120434 cancelled. Cube 120478 finished Dec 15 20:08; its physics lines to check before J5T starts |
 | 2026-12-16 | 120432 / 120434 / 120478 / 120479 | Queue repair. T2 120432 vanished without a log (never started; most likely its old afterok on the T2 prep job became unsatisfiable and Slurm dropped it). T3 120434 then lost its dependency (null) and is stuck on its old exclude list (gpu-0[2-4]; gpu-01 drained); clearing the list would have started it at once beside T1, so it is cancelled. Cube 120478 already gone from the queue and J5T 120479 waits only on singleton (T1): the cube ended OK (afterok met); check its log before J5T starts. T2 / T3 resubmitted behind J5T with afterany + singleton, no exclude |
 | 2026-12-16 | 120476 | MUR for the J5T windows ✅: 697 days downloaded, 0 missing (data/raw/mur_sst_extra). 120479 (J5T) and 120434 (T3) pending, reason Dependency + ReqNodeNotAvail: the dependency part is expected (cube 120478, singleton behind T1; T3 behind T2); ReqNodeNotAvail to check (exclude list or a reservation) |
