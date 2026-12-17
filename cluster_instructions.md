@@ -1013,7 +1013,7 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## T1 evaluation: J5n (natural proportions) vs J5 (2026-12-16) ▶️
+## T1 evaluation: J5n (natural proportions) vs J5 (2026-12-16) ✅ (E1n 120498 / 120499, E2n 120500; RESULTS.md, T1 evaluation)
 
 T1 j5n_A_s1 finished (120431, 33.3 h). Same two benchmarks as J5 (E1 Bio-GO-SHIP, E2 Florida), plus the
 diagnose step so j5n gets + SST and 11 x 11 pooling like j5. Both embeds use the 1g slice (they and D6 queue
@@ -1035,7 +1035,7 @@ Paste back: `tail -60` of the T1 training log (last losses, effective rank), the
 copy `data_biogoship/runs/eval_j5n/biogoship_*.csv` to `eval_results/biogoship_j5n/` and
 `data/runs/eval_stage2_j5n/*.csv` to `eval_results/stage2_j5n/`.
 
-## D6: is E1 weak with MODIS / VIIRS-only contexts? (2026-12-16) ▶️ submitted: embed 120501, diagnose all tiles 120502, 2018+ 120503
+## D6: is E1 weak with MODIS / VIIRS-only contexts? (2026-12-16) ✅ embed 120501, diagnose 120502 / 120503: yes, E1's edge over raw disappears with MODIS only (RESULTS.md, D6)
 
 All-tile D3 (120428): raw + SST beats j5 + SST once the 118 tiles from the 2016 cruises are in (12.58 vs
 11.82); on 2018+ tiles j5 wins (10.98 vs 8.76). 2016 had no PACE and little OLCI. Test: the same embeddings
@@ -2418,6 +2418,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-17 | 120499 / 120500 / 120502 / 120503 | All ✅, CSVs in eval_results/biogoship_j5n, stage2_j5n, biogoship_diag. T1: j5n ~ j5 on Bio-GO-SHIP (paired all KOs causal 8.15 vs 7.82, + T 12.30 vs 11.66, Granite 13.99; extended 9.48 vs 9.51); Florida j5n - j5 16S -0.008 to -0.020, 18S +0.006, fish MaxN -0.022. D6: MODIS-only E1 + SST 9.73 vs visible 11.82 (all tiles), 7.78 vs 10.98 (2018+); raw + SST 12.33 / 7.62 barely moves, so E1's edge over raw comes from OLCI / VIIRS contexts. causal/modis span median 26.0 d, p90 29.2: oldest of the observations used, near the window start because MODIS-only contexts are thinner (16-observation cap), not a date error |
 | 2026-12-16 | 120498 / 120501 | E1n embed ✅ (11:02): retro/drop 1,627 of 1,800 samples with a valid 3x3 observation; effective rank E1 j5n 99.5 vs j5 109.1 (e1r5 92.8 vs 97.4, e3 261.0 vs 290.9). D6 MODIS-only embed ✅ (10:52): retro/modis 1,549 of 1,800 valid (visible 1,627), span of observations used median 13.1 d, 90th pct 14.7 d from the window end (visible: 5.1 / 12.7), to look at with the causal line; E1 ranks as visible (j5 109.6, v3 111.3). Scoring 120499 / 120502 / 120503 running |
 | 2026-12-16 | 120497 / 120501-120503 | Queue clear (no stray T2 120433). 120497 = J5T's CHAIN follow-on (cancels itself when J5T completes). D6 submitted: MODIS-only embed 120501 (1g slice), diagnose all tiles 120502 and 2018+ 120503 (after it). Running beside J5T: E1n embed 120498 (-> bench 120499), E2n 120500 |
 | 2026-12-16 | 120431 / 120498-120500 | T1 j5n_A_s1 log: 30,000 steps in 33.29 h, 32.1 seq/s (J5 24.8), loader wait 33.8 %, 26.3 GB; last losses 0.37-0.86 (OLCI 0.62-1.99, VIIRS 0.18-0.66, MODIS 0.17-0.68, PACE 0.05-1.14); effective rank E1 101-111 (last 101.2; J5 112.2). E1n embed 120498, bench 120499 (after it), E2n 120500 submitted. To check: the original T2 submit (probably 120433) must not still be queued beside 120495 |

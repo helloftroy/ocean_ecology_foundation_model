@@ -1480,7 +1480,7 @@ each:
 | 9 | SST as a field, not a point: Granite sees SST over the 12.6 km tile (fronts, gradients); the probe gets one value | MUR over the tile: mean, standard deviation, mean gradient magnitude (scripts/biogoship_sst.py now writes sst_sd_c and sst_grad_c_per_km) | ✅ D5 (120428): no gain over plain SST (j5 11.62 vs 11.82); not the cause |
 | 10 | Mixing and upwelling (the physical route to nutrient regime; N1's C gain hinted at it): MLD (sample day, 30-day max), wind speed / stress curl (Ekman pumping), SLA / ADT and geostrophic flow (eddies, fronts) | Florida: per-group ablation of the downstream physics already on disk (below); Bio-GO-SHIP: these fields at the corridor samples (needs a check of what the CMEMS / CCMP downloads cover outside Florida: CMEMS was subset to the pilot domain, so probably a new point extraction) | F1 ✅ (120429, Florida): SST +0.010 to +0.017, wind +0.005 to +0.008, sea level +0.009 on spatial splits, non-temperature drivers together +0.013 to +0.026 on held-out stations / blocks; MLD adds ~0 to E1 in Florida. On disk: CCMP global (102 GB, 2017-11 on); CMEMS sea level, currents and GLORYS MLD are Florida subsets, so Bio-GO-SHIP needs a point extraction (after F1) |
 | 11 | Nutrient regime directly: an upper bound for what physics can proxy | Bio-GO-SHIP: GO-SHIP bottle nutrients by expocode (CCHDO, public) or a WOA monthly nutrient climatology at each sample | idea |
-| 12 | Era / sensor: E1 loses to raw reflectance on the 2016 tiles (P18, I09N; MODIS + VIIRS era, no PACE, little OLCI), wins on 2018+ | D6: MODIS-only context (`--paces modis`), scored on all tiles and on 2018+ | to submit |
+| 12 | Era / sensor: E1 loses to raw reflectance on the 2016 tiles (P18, I09N; MODIS + VIIRS era, no PACE, little OLCI), wins on 2018+ | D6: MODIS-only context (`--paces modis`), scored on all tiles and on 2018+ | ✅ D6 (120501-120503): supported. With MODIS only, E1's edge over raw reflectance disappears (2018+ causal, + SST: E1 7.78 vs raw 7.62, visible 10.98 vs 8.76), while raw loses less. E1 draws its open-ocean skill from OLCI / VIIRS contexts and handles MODIS-only contexts poorly; fix candidates: sensor dropout in training, more MODIS / VIIRS-only contexts |
 
 **D4: where the inputs sit under each run's normalisation (scripts/input_zscores.py, 2026-12-14; causal
 3 x 3 Rrs stored with the J5 embeddings: Bio-GO-SHIP 1,665 samples, Florida evaluation 9,991;
@@ -1674,8 +1674,8 @@ in phases and domain share, and the trained runs' train_config.json files differ
 1. Pixel position in the corridor tiles: the corridors use per-zone LAEA projections, Florida one projection.
    A geolocation error there would hit Bio-GO-SHIP only. Check: for the benchmark samples, the lat / lon of
    the chosen cell centre (from the tile's own geolocation, not the projection code) vs the sample position.
-2. Observation recency: E1 uses the last valid observation within the causal window (median 10.1 days
-   before the sample, 90th percentile 25 days); Granite uses one matched scene (granite_match_day_gap in
+2. Observation recency: E1 uses up to 16 valid observations within the causal window (the oldest one used
+   is a median 10.1 days before the sample, 90th percentile 25 days); Granite uses one matched scene (granite_match_day_gap in
    samples.csv). Open-ocean conditions may decorrelate faster. Check: the gap to Granite by recency class.
 3. Coverage by latitude and season: high-latitude corridor samples (Southern Ocean, sub-polar Atlantic) have
    low sun, ice and cloud; Florida has none of that. Check: the gap by latitude band.
@@ -1687,6 +1687,103 @@ in phases and domain share, and the trained runs' train_config.json files differ
 Items 2-4 need per-tile predictions from the benchmark (it reports aggregates); a small change to
 biogoship.py to keep them.
 
+
+**D6: E1 with a MODIS-only context (embed 120501, diagnose 120502 all tiles / 120503 2018+, 2026-12-17;
+eval_results/biogoship_diag/biogoship_diagnose_modis*.csv).** Same j5 embeddings, but each sample's context
+keeps only MODIS-Aqua observations. Valid samples: causal 1,597 of 1,800 (visible 1,627 in retro), retro
+1,549. % of non-technical variance, all KOs, 32 PCs; tiles scored: visible 1,162 / 1,160, MODIS 1,115 / 1,116
+(all), visible 1,050 / 1,044, MODIS 1,010 / 1,003 (2018+); Granite and raw are rescored on each tile set:
+
+| set | all, visible, causal | all, MODIS, causal | all, visible, retro | all, MODIS, retro | 2018+, visible, causal | 2018+, MODIS, causal | 2018+, visible, retro | 2018+, MODIS, retro |
+|---|---|---|---|---|---|---|---|---|
+| Granite | 13.99 | 13.60 | 14.51 | 12.83 | 12.77 | 13.02 | 12.75 | 11.61 |
+| j5 E1 | 7.82 | 6.55 | 8.08 | 6.47 | 7.48 | 5.65 | 7.40 | 5.97 |
+| j5 E1 + SST | 11.82 | 9.73 | 13.20 | 9.37 | 10.98 | 7.78 | 10.77 | 7.78 |
+| j5 E1 + T | 11.66 | 9.68 | 13.00 | 9.21 | 10.70 | 7.67 | 10.57 | 7.63 |
+| j5 E1 5 x 5 + SST | 11.89 | 9.68 | 13.21 | 9.44 | 11.13 | 7.74 | 10.78 | 8.00 |
+| j5 E1 11 x 11 + SST | 12.19 | 9.48 | 13.16 | 9.07 | 11.43 | 7.75 | 10.84 | 7.84 |
+| raw | 5.19 | 6.00 | 3.53 | 7.66 | 3.10 | 4.11 | 1.86 | 5.56 |
+| raw + SST | 12.58 | 12.33 | 11.43 | 11.86 | 8.76 | 7.62 | 7.32 | 6.88 |
+| raw + T | 12.34 | 11.79 | 11.24 | 11.51 | 8.43 | 7.50 | 7.00 | 6.83 |
+| SST alone | 8.56 | 7.68 | 9.10 | 7.18 | 6.33 | 5.79 | 6.26 | 4.51 |
+
+Reading:
+- **With MODIS only, E1 loses its edge over raw reflectance.** 2018+ causal: E1 + SST minus raw + SST is
+  +2.22 visible but +0.16 MODIS-only; all tiles -0.76 visible, -2.60 MODIS-only. E1 + SST drops 2.1 (all) /
+  3.2 (2018+) points when restricted to MODIS; raw + SST drops 0.25 / 1.1, and raw alone even rises (5.19 ->
+  6.00, retro 3.53 -> 7.66).
+- So the encoder draws its open-ocean skill from OLCI / VIIRS contexts and turns a MODIS-only context into
+  little more than the reflectance it was given. That matches the 2016 weakness (P18, I09N: MODIS + VIIRS,
+  little OLCI). Tracker cause 12: supported. In Florida the MODIS-only transfer test (eval_transfer7) found
+  the encoder harmonises sensors; on the open-ocean corridors it does not.
+- MODIS-only contexts are also thinner: fewer observations, so the oldest one used sits near the window start
+  (span median 26.0 d, 90th percentile 29.2 in the 30-day causal window; retro 13.1 / 14.7) where the visible
+  context fills its 16 observations sooner (causal 10.1 / 25.2, retro 5.1 / 12.7). This is the sequence
+  length cap, not a date error. Part of the drop is less data, not only the sensor.
+- Wider pooling does not help with MODIS only (11 x 11 + SST 9.48 vs 3 x 3 9.73, all tiles).
+- Granite's score also moves with the tile set (13.99 -> 13.60), so compare within a column.
+- Fix candidates for a later run: sensor dropout in training (whole-sensor removal from a sequence), or a
+  higher share of MODIS / VIIRS-only contexts on the corridors. Not started.
+
+### T1 evaluation: j5n (natural proportions, Florida ~14.5 %) vs j5 (share 0.5) (E1n embed 120498 + bench 120499, E2n 120500, 2026-12-17)
+
+Training record (120431): 30,000 steps in 33.29 h, 32.1 seq/s; effective rank of E1 at the end 101.2 (J5
+112.2); at the benchmark samples E1 rank 99.5 vs 109.1 (11 x 11 92.8 vs 97.4, E3 261.0 vs 290.9). One seed
+each. eval_results/biogoship_j5n/, eval_results/stage2_j5n/ (stage2_compare.csv).
+
+**Bio-GO-SHIP, paired split (leave one cruise out, 32 PCs), % of non-technical variance:**
+
+| set | all KOs | C | De | A | B | D | Dp |
+|---|---|---|---|---|---|---|---|
+| Granite (causal tiles) | 13.99 | 44.16 | 18.08 | 10.70 | 9.55 | 11.63 | 13.17 |
+| Granite + T (causal tiles) | 13.80 | 43.07 | 18.13 | 10.77 | 9.44 | 11.38 | 13.18 |
+| j5 E1 causal | 7.82 | 27.15 | 15.75 | 4.28 | 5.64 | 6.58 | 4.25 |
+| j5n E1 causal | 8.15 | 26.35 | 16.61 | 4.32 | 6.10 | 7.01 | 4.47 |
+| j5 E1 retro | 8.08 | 27.82 | 16.23 | 4.18 | 6.03 | 7.23 | 4.70 |
+| j5n E1 retro | 8.77 | 28.42 | 17.09 | 4.35 | 6.43 | 7.79 | 4.96 |
+| j5 E1 causal pcs 0 | 9.35 | 29.58 | 17.57 | 5.52 | 7.23 | 8.24 | 5.93 |
+| j5n E1 causal pcs 0 | 10.08 | 27.36 | 18.19 | 6.17 | 7.61 | 9.05 | 6.99 |
+| j5 E1 + T causal | 11.66 | 39.56 | 19.69 | 8.19 | 7.62 | 8.47 | 9.40 |
+| j5n E1 + T causal | 12.30 | 39.20 | 19.81 | 8.94 | 7.86 | 9.21 | 11.35 |
+| j5 E1 + T retro | 13.00 | 39.86 | 19.73 | 10.07 | 7.84 | 10.25 | 12.70 |
+| j5n E1 + T retro | 13.76 | 43.13 | 19.89 | 10.23 | 7.96 | 11.01 | 13.27 |
+| raw + T causal | 12.34 | 39.39 | 20.35 | 8.23 | 8.90 | 9.91 | 10.71 |
+| j5 E1 11 x 11 causal | 8.36 | 28.04 | 15.92 | 4.67 | 5.69 | 7.23 | 4.98 |
+| j5n E1 11 x 11 causal | 8.16 | 25.53 | 16.87 | 4.45 | 5.99 | 7.13 | 4.68 |
+| j5 E3 causal | 8.62 | 25.10 | 15.96 | 5.23 | 5.77 | 7.42 | 5.39 |
+| j5n E3 causal | 8.68 | 23.29 | 16.25 | 4.98 | 6.10 | 7.93 | 5.61 |
+
+Diagnose (all tiles, all KOs, causal / retro): j5n E1 + SST 12.56 / 13.92 vs j5 11.82 / 13.20, Granite
+13.99 / 14.51, raw + SST 12.58 / 11.43; j5n 11 x 11 + SST 12.34 / 13.92; j5n pcs 0 + SST 10.07 / 11.28.
+Extended split (all 1,628 causal tiles, all KOs): j5n E1 9.48 vs j5 9.51 causal, 8.35 vs 9.53 retro; E3
+9.95 vs 9.82.
+
+**Florida (E2n; `scripts/stage2_compare.py`, causal, 95 % intervals resample test years).** j5n E1 - j5 E1:
+
+| set | rotate | randfold | siteout | blockout |
+|---|---|---|---|---|
+| eDNA | -0.002 [-0.014, +0.012] | -0.006 [-0.018, +0.010] | -0.000 [-0.012, +0.013] | -0.011 [-0.022, +0.000] |
+| 16S | -0.010 [-0.024, +0.004] | -0.017 [-0.035, -0.000] | -0.008 [-0.023, +0.008] | -0.020 [-0.030, -0.010] |
+| 18S | +0.006 [-0.003, +0.019] | +0.006 [-0.003, +0.019] | +0.007 [-0.003, +0.022] | -0.001 [-0.013, +0.012] |
+| SFER | +0.008 [-0.013, +0.034] | +0.008 [-0.015, +0.036] | +0.008 [-0.034, +0.060] | +0.020 [-0.004, +0.051] |
+| fish (MaxN) | -0.022 [-0.040, -0.005] | | | |
+
+j5n E1 - v3 E1 (Florida-only model): eDNA -0.015 [-0.028, +0.001] rotate, -0.014 randfold, -0.006 siteout,
+-0.013 [-0.028, +0.001] blockout; 18S blockout -0.016 [-0.030, -0.002]; fish MaxN -0.035 [-0.061, -0.013];
+SFER Si rotate -0.027 [-0.048, -0.007]. With physics/all added downstream, j5n - j5: eDNA -0.001 to
+-0.007, 16S -0.008 to -0.018, 18S -0.000 to +0.006, SFER blockout +0.018 [+0.003, +0.034]. j5n eDNA means
+(causal): rotate 0.312, randfold 0.304, siteout 0.246, blockout 0.230.
+
+Reading:
+- **Natural proportions about tie share 0.5.** On Bio-GO-SHIP j5n is a little ahead on the paired split
+  (all KOs +0.3 to +0.7, + T +0.6 to +0.8; retro + T 13.76 vs Granite + T 14.47), and level on the extended
+  split (causal 9.48 vs 9.51; retro behind, 8.35 vs 9.53). In Florida it moves the corridor cost from 18S to
+  16S: 18S slightly better than j5 (+0.006), 16S worse (-0.008 to -0.020, blockout interval below 0), fish
+  MaxN worse (-0.022). Overall against v3 the Florida cost stays ~0.01-0.015.
+- Lower effective rank (99.5 vs 109.1) did not cost Bio-GO-SHIP skill.
+- With one seed each, none of the Bio-GO-SHIP differences is clearly beyond seed noise. The Florida share
+  is not the lever for the open-ocean gap; T is (j5n + SST still 1.4 below Granite on all tiles, causal),
+  and D6 points to the sensor mix.
 
 ### Coastal check (a): PISCES vs measured SFER nutrients by bottom depth (2026-12-08)
 
