@@ -1013,6 +1013,45 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
+## J5T evaluation, queued behind training 120479 (2026-12-17) ▶️ to submit now
+
+All jobs wait for J5T (afterok:120479, so they never start on a failed run) and run on 1g slices or CPU,
+beside T2 (full GPU, starts after J5T). Bio-GO-SHIP: J5 and J5T embedded with J5T's SST (visible), without
+it (nophys: what the optics part learned) and MODIS only (D6 repeat, J5T with its SST); then the usual
+benchmark plus diagnose on each setting (+ in-situ T / + MUR SST downstream for every set), and 2018+.
+Florida: embed (visible, drop, nophys), then probes / robust with J5T@nophys beside it, and G-fair with
+temperature and direct J5T vs J5 rows. The embed logs now also print observations by sensor at the
+evaluation points, and how many samples got SST input (expect ~all for J5T; "none" = tile outside the cube).
+
+```bash
+git pull
+J=120479
+# Bio-GO-SHIP embed (1g), then scoring (CPU)
+e=$(sbatch --parsable --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 --dependency=afterok:$J \
+  --export=ALL,RUNS="j5_A_s1 j5t_A_s1",TAG=j5t,EXTRA="--batch 4 --pool-radii 1 5 --paces visible nophys modis" cluster/biogoship_embed.sbatch)
+sbatch --account=191001-366746 --gres=none --dependency=afterok:$e \
+  --export=ALL,TAG=j5t,STEPS="paired split extended report diagnose" cluster/biogoship_bench.sbatch
+for X in "--diag-years 2018 -" "--diag-pace nophys" "--diag-pace modis" "--diag-pace modis --diag-years 2018 -"; do
+  sbatch --account=191001-366746 --gres=none --dependency=afterok:$e \
+    --export=ALL,TAG=j5t,STEPS="diagnose",EXTRA="$X" cluster/biogoship_bench.sbatch
+done
+# Florida embed (1g), then probes / robust (CPU) and G-fair (CPU)
+f=$(sbatch --parsable --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 --dependency=afterok:$J \
+  --export=ALL,RUNS="j5_A_s1 j5t_A_s1",TAG=stage2_j5t,EXTRA="--batch 4 --windows causal retro retro1 retro3 seasonal --pace visible drop nophys --steps embed" cluster/evaluate.sbatch)
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --dependency=afterok:$f \
+  --export=ALL,RUNS="j5_A_s1 j5t_A_s1",TAG=stage2_j5t,EXTRA="--windows causal retro retro1 retro3 seasonal --steps probes robust --robust rotate bootstrap spatial --with-paces nophys --extra-features data/eval_external/physics_v3.npz --concat j5_A_s1/e1+physics/all j5t_A_s1/e1+physics/all" cluster/evaluate.sbatch
+sbatch --account=191001-366746 --dependency=afterok:$f \
+  --export=ALL,EMB=stage2_j5t,SUFFIX=_tc,EXTRA="--sets j5_A_s1/e1 j5t_A_s1/e1 j5t_A_s1/e1:nophys --extras temperature --pairs j5t_A_s1/e1@causal~j5_A_s1/e1@causal j5t_A_s1/e1:nophys@causal~j5_A_s1/e1@causal" cluster/granite_fair.sbatch
+echo "BGS embed $e  Florida embed $f"
+squeue -u $USER
+```
+Paste back: the job ids (all 8 should show PD with Dependency). After they run: the embed log lines
+`grep -A3 "span of the observations" logs/oefm_bgs_embed_<e>.out` and the same for the Florida embed log
+(physics input and observations by sensor). Copy back:
+`data_biogoship/runs/eval_j5t/biogoship_*.csv` to `eval_results/biogoship_j5t/`,
+`data/runs/eval_stage2_j5t/*.csv` to `eval_results/stage2_j5t/`,
+`data/runs/granite_fair_stage2_j5t_tc/*.csv` to `eval_results/granite_fair_j5t/`.
+
 ## T1 evaluation: J5n (natural proportions) vs J5 (2026-12-16) ✅ (E1n 120498 / 120499, E2n 120500; RESULTS.md, T1 evaluation)
 
 T1 j5n_A_s1 finished (120431, 33.3 h). Same two benchmarks as J5 (E1 Bio-GO-SHIP, E2 Florida), plus the
@@ -2418,6 +2457,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-17 | (laptop) | J5T evaluation written to queue behind 120479 (afterok): Bio-GO-SHIP embed visible / nophys / modis + bench + 4 diagnose jobs; Florida embed, probes / robust, G-fair with temperature. Embed logs now print observations by sensor and how many samples got physics input; granite_fair.py takes '<run>/e1:<pace>' sets and --pairs 'a~b'. RESULTS.md D6: why Granite / raw change between columns, MODIS data volume, plan |
 | 2026-12-17 | 120499 / 120500 / 120502 / 120503 | All ✅, CSVs in eval_results/biogoship_j5n, stage2_j5n, biogoship_diag. T1: j5n ~ j5 on Bio-GO-SHIP (paired all KOs causal 8.15 vs 7.82, + T 12.30 vs 11.66, Granite 13.99; extended 9.48 vs 9.51); Florida j5n - j5 16S -0.008 to -0.020, 18S +0.006, fish MaxN -0.022. D6: MODIS-only E1 + SST 9.73 vs visible 11.82 (all tiles), 7.78 vs 10.98 (2018+); raw + SST 12.33 / 7.62 barely moves, so E1's edge over raw comes from OLCI / VIIRS contexts. causal/modis span median 26.0 d, p90 29.2: oldest of the observations used, near the window start because MODIS-only contexts are thinner (16-observation cap), not a date error |
 | 2026-12-16 | 120498 / 120501 | E1n embed ✅ (11:02): retro/drop 1,627 of 1,800 samples with a valid 3x3 observation; effective rank E1 j5n 99.5 vs j5 109.1 (e1r5 92.8 vs 97.4, e3 261.0 vs 290.9). D6 MODIS-only embed ✅ (10:52): retro/modis 1,549 of 1,800 valid (visible 1,627), span of observations used median 13.1 d, 90th pct 14.7 d from the window end (visible: 5.1 / 12.7), to look at with the causal line; E1 ranks as visible (j5 109.6, v3 111.3). Scoring 120499 / 120502 / 120503 running |
 | 2026-12-16 | 120497 / 120501-120503 | Queue clear (no stray T2 120433). 120497 = J5T's CHAIN follow-on (cancels itself when J5T completes). D6 submitted: MODIS-only embed 120501 (1g slice), diagnose all tiles 120502 and 2018+ 120503 (after it). Running beside J5T: E1n embed 120498 (-> bench 120499), E2n 120500 |

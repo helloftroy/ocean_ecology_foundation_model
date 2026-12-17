@@ -248,7 +248,7 @@ class PointSet(torch.utils.data.Dataset):
         t = datetime.fromisoformat(str(r["time_utc"]).replace("Z", "+00:00")).timestamp() - self.offset
         s = self.seq.sequence_for_point(float(r["lat"]), float(r["lon"]), t)
         item = {"k": k, "obs": [], "mode": "eval", "raw": np.full(len(MODIS_REF_WL), np.nan), "nb": None, "nbs": {},
-                "n_obs": 0, "n_pace": 0, "span": np.nan}
+                "n_obs": 0, "n_pace": 0, "span": np.nan, "products": {}, "phys_days": -1}
         if s is None:
             return item
         nb = _nb_cells(s["cell"])
@@ -259,6 +259,7 @@ class PointSet(torch.utils.data.Dataset):
                 continue
             if x["cell_valid"][nb].any():
                 dts.append(abs(float(o["time"]) - float(s["anchor_time"])) / 86400.0)
+                item["products"][o["product"]] = item["products"].get(o["product"], 0) + 1
             if x["view"] == "rrs" and x["cell_valid"][nb].any():
                 raws.append(_raw_at(x["_raw12"], x["wl"], nb))
             x.pop("_raw12", None)
@@ -275,12 +276,15 @@ class PointSet(torch.utils.data.Dataset):
             from .data import physics_item
 
             item["physics"] = physics_item(s.get("physics"))
+            # days (of the lookback) with any physics value; 0 = tile outside the cube or no data
+            item["phys_days"] = int(item["physics"]["mask"].any(axis=(0, 1)).sum()) if item["physics"] else 0
         return item
 
 
 def _collate_points(items: list[dict]) -> tuple[dict | None, list[dict]]:
     keep = [it for it in items if it["obs"]]
-    meta = [{k: it[k] for k in ("k", "raw", "nb", "nbs", "n_obs", "n_pace", "span")} for it in items]
+    meta = [{k: it[k] for k in ("k", "raw", "nb", "nbs", "n_obs", "n_pace", "span", "products", "phys_days")}
+            for it in items]
     return (collate(keep) if keep else None), meta
 
 
@@ -380,6 +384,8 @@ def embed(cfg, models: list[tuple[Model, dict]], out_dir: Path, tcfg: dict, wind
                 n_obs = np.zeros(n, np.int16)
                 n_pace = np.zeros(n, np.int16)
                 span = np.full(n, np.nan, np.float32)
+                products: dict[str, int] = {}
+                phys_days = np.full(n, -1, np.int16)
                 for gi, (sd, gmodels) in enumerate(groups.items()):
                     ds = PointSet(cfg, pts, window, pace, int(tcfg["data"]["length"]), sensors, off, physics=phys,
                                   stats=sd)
@@ -389,6 +395,9 @@ def embed(cfg, models: list[tuple[Model, dict]], out_dir: Path, tcfg: dict, wind
                             for mm in meta:
                                 raw[mm["k"]], n_obs[mm["k"]], n_pace[mm["k"]] = mm["raw"], mm["n_obs"], mm["n_pace"]
                                 span[mm["k"]] = mm["span"]
+                                phys_days[mm["k"]] = mm["phys_days"]
+                                for pr, c in mm["products"].items():
+                                    products[pr] = products.get(pr, 0) + c
                         if bt is None:
                             continue
                         # collate keeps items with observations, in order; those are exactly the ones with nb set
@@ -416,6 +425,15 @@ def embed(cfg, models: list[tuple[Model, dict]], out_dir: Path, tcfg: dict, wind
                    f"span of the observations used (days from the window end): median "
                    f"{np.median(span[fin]) if fin.any() else np.nan:.1f}, 90th percentile "
                    f"{np.percentile(span[fin], 90) if fin.any() else np.nan:.1f}"]
+            if products:   # observations in the samples' 3 x 3 cells, by sensor (last offset)
+                tot = sum(products.values())
+                msg.append("  observations by sensor: " + ", ".join(
+                    f"{pr} {c:,} ({100 * c / tot:.1f} %)" for pr, c in sorted(products.items(), key=lambda kv: -kv[1])))
+            if phys:
+                pdy = phys_days[phys_days >= 0]
+                msg.append(f"  physics input: {int((pdy > 0).sum()):,} of {n:,} samples have some physics in the "
+                           f"lookback ({int((pdy == 0).sum()):,} none: tile outside the cube or no data); days with "
+                           f"data median {np.median(pdy[pdy > 0]) if (pdy > 0).any() else 0:.0f}")
             for k, v in feats.items():
                 ok = np.isfinite(v).all(1)
                 if ok.sum() > 10:

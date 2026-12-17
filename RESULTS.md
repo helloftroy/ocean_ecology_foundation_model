@@ -1721,7 +1721,24 @@ Reading:
   context fills its 16 observations sooner (causal 10.1 / 25.2, retro 5.1 / 12.7). This is the sequence
   length cap, not a date error. Part of the drop is less data, not only the sensor.
 - Wider pooling does not help with MODIS only (11 x 11 + SST 9.48 vs 3 x 3 9.73, all tiles).
-- Granite's score also moves with the tile set (13.99 -> 13.60), so compare within a column.
+- **Why Granite and raw change between columns.** Each column is scored on the tiles where every set has a
+  value. Granite's embedding is fixed, so it moves only because the tile set moves: with MODIS only, 47
+  (causal) to 44 (retro) tiles have no valid MODIS observation and drop out of all sets, and 2018+ is a
+  different subset again (13.99 -> 13.60 all tiles; 12.77 -> 13.02 on 2018+). Raw reflectance moves for two
+  reasons: the tile set, and its input, because raw is the mean reflectance of the observations in the
+  context, so in the MODIS columns it is MODIS reflectance only. Compare sets within a column, not across.
+- **Less data, not missing data.** All MODIS-Aqua observations are already in the tile store; a MODIS-only
+  context is thinner because MODIS-Aqua is one sensor with one daytime pass, while the full context draws on
+  seven (MODIS-Aqua, three VIIRS, two OLCI, PACE) and fills its 16 slots within days. More MODIS data could
+  only come from MODIS-Terra (not in our sensor list; its ocean-colour calibration is weaker). The real
+  issue is earlier years: in 2016 only MODIS-Aqua, VIIRS-SNPP and (from mid-2016) OLCI-A existed, so those
+  contexts are thinner and MODIS-heavy by necessity, and E1 handles that kind of context poorly.
+- **Sensor proportions (next).** The share of each sensor in the contexts matters: at the evaluation points
+  (Florida and Bio-GO-SHIP) the embedding log now prints observations by sensor (from the J5T evaluation
+  on); the share in the training sequences, Florida vs corridors by year, is a separate count (to build).
+- **Plan (your decision, 2026-12-17):** repeat the MODIS-only test on J5T (queued with its evaluation), in
+  case training with SST changes this. Sensor dropout stays a candidate, after we reach or pass Granite;
+  robustness comes second.
 - Fix candidates for a later run: sensor dropout in training (whole-sensor removal from a sequence), or a
   higher share of MODIS / VIIRS-only contexts on the corridors. Not started.
 
@@ -1784,6 +1801,10 @@ Reading:
 - With one seed each, none of the Bio-GO-SHIP differences is clearly beyond seed noise. The Florida share
   is not the lever for the open-ocean gap; T is (j5n + SST still 1.4 below Granite on all tiles, causal),
   and D6 points to the sensor mix.
+- What T1 teaches: the mix of training data moves where the Florida cost lands (18S at share 0.5, 16S at
+  the natural share) more than it moves the open-ocean score. The 16S / 18S swap suggests the two assays
+  lean on different parts of the embedding, and that which tiles fill the sequences (and with which
+  sensors) is a lever worth measuring. Sensor proportions in the training sequences come next to this.
 
 ### Coastal check (a): PISCES vs measured SFER nutrients by bottom depth (2026-12-08)
 

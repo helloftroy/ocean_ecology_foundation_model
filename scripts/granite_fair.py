@@ -157,11 +157,16 @@ def run(args) -> None:
     inp = dict(np.load(args.inputs, allow_pickle=False))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    emb = {}
+    emb, other = {}, {}   # other[(w, pace)]: sets named "<run>/e1:<pace>" (e.g. :nophys) from embeddings_<w>_<pace>.npz
+    paces = sorted({x.split(":", 1)[1] for x in args.sets if ":" in x})
     for w in args.windows:
         f = Path(args.emb_dir) / f"embeddings_{w}_visible.npz"
         emb[w] = dict(np.load(f, allow_pickle=False))
         print(f"{f}: {len(emb[w]['key'])} samples; sets {[k for k in emb[w] if '__' in k]}", flush=True)
+        for pc in paces:
+            fp = Path(args.emb_dir) / f"embeddings_{w}_{pc}.npz"
+            other[(w, pc)] = dict(np.load(fp, allow_pickle=False))
+            print(f"{fp}: {len(other[(w, pc)]['key'])} samples", flush=True)
     jobs, frames = [], {}
     for assay in ("16s", "18s"):
         key, Y, year = inp[f"{assay}/key"], inp[f"{assay}/Y"], inp[f"{assay}/year"]
@@ -174,9 +179,16 @@ def run(args) -> None:
             pos = {k: i for i, k in enumerate(e["key"])}
             ix = np.array([pos.get(k, -1) for k in key])
             for s in ["raw"] + args.sets:
-                v = np.arcsinh(e["raw"] / 5e-4) if s == "raw" else e[s.replace("/", "__")]
+                if ":" in s:
+                    eo = other[(w, s.split(":", 1)[1])]
+                    po = {k: i for i, k in enumerate(eo["key"])}
+                    jx = np.array([po.get(k, -1) for k in key])
+                    v = eo[s.split(":", 1)[0].replace("/", "__")]
+                else:
+                    jx = ix
+                    v = np.arcsinh(e["raw"] / 5e-4) if s == "raw" else e[s.replace("/", "__")]
                 X = np.full((len(key), v.shape[1]), np.nan)
-                X[ix >= 0] = v[ix[ix >= 0]]
+                X[jx >= 0] = v[jx[jx >= 0]]
                 sets[f"{s}@{w}"] = X
         ours = [f"{s}@{w}" for w in emb for s in args.sets]
         if "concat" in args.extras:                       # does Granite add anything to our E1?
@@ -234,10 +246,10 @@ def run(args) -> None:
                                       observed=fr["Y"][te, t_i], oof_pred=p)))
     oof = pd.concat(recs, ignore_index=True)
     oof.to_csv(out / "oof.csv.gz", index=False)
-    summarise(oof, out, args.n_boot, inp)
+    summarise(oof, out, args.n_boot, inp, args.pairs)
 
 
-def summarise(oof: pd.DataFrame, out: Path, n_boot: int, inp: dict) -> None:
+def summarise(oof: pd.DataFrame, out: Path, n_boot: int, inp: dict, pairs=()) -> None:
     keys = ["assay", "rows", "set", "probe", "scheme", "repeat", "target"]
     pooled = oof.groupby(keys).apply(lambda d: r2(d["observed"].to_numpy(), d["oof_pred"].to_numpy())).rename("r2")
     pooled = pooled.reset_index()
@@ -280,7 +292,7 @@ def summarise(oof: pd.DataFrame, out: Path, n_boot: int, inp: dict) -> None:
                 vals.append(1 - (ww * (o - pr) ** 2).sum(1) / (ww * (o - m) ** 2).sum(1))
             score[st] = np.mean(vals, axis=0)  # mean over repeats and components (equal per component)
         base = {st: v[0] for st, v in score.items()}
-        for st, ref in reference_pairs(sets):
+        for st, ref in reference_pairs(sets, pairs):
             diff = score[st][1:] - score[ref][1:]
             rows.append(dict(assay=assay, probe=probe, scheme=sc, set=st, ref=ref, r2=base[st], granite=base[ref],
                              minus_granite=base[st] - base[ref], ci_lo=np.percentile(diff, 2.5),
@@ -296,10 +308,14 @@ def summarise(oof: pd.DataFrame, out: Path, n_boot: int, inp: dict) -> None:
               .pivot(index=["set", "ref"], columns="scheme", values="v").to_string())
 
 
-def reference_pairs(sets):
+def reference_pairs(sets, extra=()):
     """(set, reference) comparisons: every set vs Granite; X+T also vs Granite+T and vs X (gain from T);
-    Granite+X vs X (does Granite add to our E1)."""
+    Granite+X vs X (does Granite add to our E1); plus `extra` ("a~b": a vs b, e.g. J5T vs J5), and with
+    temperature on, a+T vs b+T."""
     out = [(st, "granite") for st in sets if st != "granite"]
+    for x in extra:
+        a, b = x.split("~", 1)
+        out += [(a, b), (f"{a}+T", f"{b}+T")]
     for st in sets:
         if st.endswith("+T") and st != "granite+T":
             base = st[:-2]
@@ -323,12 +339,16 @@ def main(argv=None) -> None:
     b = sub.add_parser("run")
     b.add_argument("--inputs", required=True)
     b.add_argument("--emb-dir", required=True)
-    b.add_argument("--sets", nargs="+", default=["v3_A_s1/e1", "j5_A_s1/e1"])
+    b.add_argument("--sets", nargs="+", default=["v3_A_s1/e1", "j5_A_s1/e1"],
+                   help="embedding sets; '<run>/e1:<pace>' reads embeddings_<window>_<pace>.npz (e.g. j5t_A_s1/e1:nophys)")
     b.add_argument("--windows", nargs="+", default=["causal", "retro"])
     b.add_argument("--probes", nargs="+", default=["catboost", "ridge"], choices=["catboost", "ridge"])
     b.add_argument("--extras", nargs="*", default=[], choices=["temperature", "concat"],
                    help="temperature: T alone and every set + in-situ CTD T (cubic; rows need T, 1,089 16S / 1,070 18S of the "
                         "project rows have it); concat: Granite + each of our sets")
+    b.add_argument("--pairs", nargs="*", default=[],
+                   help="extra paired comparisons 'a~b' of set names as in summary.csv, e.g. "
+                        "j5t_A_s1/e1@causal~j5_A_s1/e1@causal")
     b.add_argument("--repeats", type=int, default=3)
     b.add_argument("--n-boot", type=int, default=2000)
     b.add_argument("--workers", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", 4)))
@@ -344,7 +364,7 @@ def main(argv=None) -> None:
         run(args)
     else:
         summarise(pd.read_csv(Path(args.out) / "oof.csv.gz"), Path(args.out), args.n_boot,
-                  dict(np.load(args.inputs, allow_pickle=False)))
+                  dict(np.load(args.inputs, allow_pickle=False)), getattr(args, "pairs", []))
 
 
 if __name__ == "__main__":
