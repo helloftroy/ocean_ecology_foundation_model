@@ -18,6 +18,12 @@ extended set).
   Imagery only: no label enters pretraining (decision log, "PACE era vs the 2024 hold-out year").
 
     python scripts/make_biogoship_config.py --samples <bundle>/samples.csv [--out config/biogoship.yaml]
+
+Other point sets the same way (e.g. the OA pilot's GOMECC cruises: no PACE-era seasons, PACE products
+excluded, own phase and data root):
+    python scripts/make_biogoship_config.py --samples config/oa_pilot_points.csv --time-col time_utc \
+        --phase oa_gomecc --data-root data_oa --no-seasons --before 31 \
+        --exclude-products pace_oci_aop pace_oci_sfrefl pace_oci_bgc --out config/oa_gomecc.yaml
 """
 
 from __future__ import annotations
@@ -127,10 +133,15 @@ def main(argv=None) -> None:
     ap.add_argument("--before", type=int, default=30)
     ap.add_argument("--after", type=int, default=15)
     ap.add_argument("--season-days", type=int, default=45)
+    ap.add_argument("--no-seasons", action="store_true", help="cruise windows only (no PACE-era season windows)")
+    ap.add_argument("--time-col", default="collection_time_utc")
+    ap.add_argument("--phase", default="biogoship_global")
+    ap.add_argument("--data-root", default="data_biogoship")
+    ap.add_argument("--exclude-products", nargs="*", default=[])
     ARGS = ap.parse_args(argv)
 
     s = pd.read_csv(ARGS.samples)
-    s["t"] = pd.to_datetime(s["collection_time_utc"], utc=True, errors="coerce")
+    s["t"] = pd.to_datetime(s[ARGS.time_col], utc=True, errors="coerce")
     s = s[s["t"].notna() & s["lat"].notna() & s["lon"].notna()].copy()
     s["day"] = s["t"].dt.date
     zones, regions = {}, {}
@@ -152,8 +163,9 @@ def main(argv=None) -> None:
                 ch = z.iloc[ix]
                 rkey = f"{zkey}_r{ci:02d}"
                 wins = [{"name": "cruise", "start": a.isoformat(), "end": b.isoformat()}]
-                wins += [{"name": f"season_{k}", "start": d0.isoformat(), "end": d1.isoformat()}
-                         for k, (d0, d1) in enumerate(seasons, 1)]
+                if not ARGS.no_seasons:
+                    wins += [{"name": f"season_{k}", "start": d0.isoformat(), "end": d1.isoformat()}
+                             for k, (d0, d1) in enumerate(seasons, 1)]
                 regions[rkey] = {"name": f"{cruise} corridor {zi}.{ci}", "zone": zkey,
                                  "bbox": box(ch["lat"].to_numpy(), ch["lon"].to_numpy()), "windows": wins,
                                  "notes": f"{len(ch)} samples, {ch['day'].min()} to {ch['day'].max()}"}
@@ -162,8 +174,8 @@ def main(argv=None) -> None:
     cfg = {
         "extends": "pilot.yaml",
         "project": "ocean_ecology_foundation_model",
-        "phase": "biogoship_global",
-        "data_root": "data_biogoship",
+        "phase": ARGS.phase,
+        "data_root": ARGS.data_root,
         "domain_margin_deg": 0.5,
         "time": {"physical_lead_days": 0},
         "physical": {},
@@ -172,6 +184,7 @@ def main(argv=None) -> None:
                                       "v3": "data/processed/global/tiles/v3/train_stats/pilot_florida_gulf"},
                        "v3_root": "data/processed/global/tiles/v3"},   # one catalog_v1 store for every config
         "runs_root": "data/runs",
+        **({"exclude_products": list(ARGS.exclude_products)} if ARGS.exclude_products else {}),
         "zones": zones,
         "regions": regions,
     }
@@ -179,7 +192,7 @@ def main(argv=None) -> None:
             f"({len(s):,} samples with time and position). Do not edit by hand; rerun the script.\n"
             "# Satellite products, processing and training settings come from pilot.yaml (extends).\n"
             "# Stage 1 is optical only, so no physical products here. GEBCO: link data/raw/gebco into\n"
-            "# data_biogoship/raw/. Normalisation statistics and training runs: Florida's (stats_dir, runs_root).\n")
+            f"# {ARGS.data_root}/raw/. Normalisation statistics and training runs: Florida's (stats_dir, runs_root).\n")
     Path(ARGS.out).write_text(head + yaml.safe_dump(cfg, sort_keys=False, width=120))
     r = pd.DataFrame(rows)
     print(f"{len(s):,} samples, {s['cruise'].nunique()} cruises -> {len(zones)} zones, {len(regions)} regions; "
