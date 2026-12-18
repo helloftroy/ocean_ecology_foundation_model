@@ -1013,7 +1013,9 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## OA pilot: GOMECC-3 / -4 imagery, then embeddings (2026-12-17) ▶️ O1 to submit
+## OA pilot: GOMECC-3 / -4 imagery, then embeddings (2026-12-17) ▶️ O1 120542 ✅ (159.8 GB), O2 120543 (follow-on 120544), O3 after
+
+The GOMECC tiles can also go into a later training run (Gulf coverage outside the pilot regions).
 
 Request from the OA-pilot session (`../OA_pilot_oefm_request.md`): embeddings of the Florida-only model
 (v3_A_s1) and J5 (j5_A_s1; both beat Granite in G-fair) at the 525 GOMECC-3 (2017) / GOMECC-4 (2021)
@@ -2494,6 +2496,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-18 | 120479 / 120533 / 120539 / 120542-120544 | J5T training ✅ (Dec 17 21:12): 30,000 steps in 34.92 h, 30.6 seq/s, loader wait 5 %, 26.5 GB; last loss 0.57 (MODIS 0.27, VIIRS 0.33, OLCI 1.00, PACE 0.68); effective rank E1 97.9 (J5 112.2, J5n 101.2). BGS embed 120533 ✅: J5T E1 rank 97.6 (J5 109.6), E3 246.1 (291.6), e1r5 89.3 (98.7); physics input 1,751 of 1,800 samples (49 none: tile outside the cube or no data), median 90 of 90 days. Florida embed 120539 ✅ (seasonal/nophys: J5T E1 rank 73.8 vs J5 87.9; sensors at the Florida points VIIRS-J1 26.3 %, VIIRS-SNPP 24.1, MODIS 15.2, OLCI-A 12.1, OLCI-B 11.7, VIIRS-J2 7.5, PACE 3.2). OA O1 inventory 120542 ✅: 159.8 GB (MODIS 12.5, OLCI-A 59.7, OLCI-B 28.6, VIIRS-J1 20.0, VIIRS-SNPP 39.0; no VIIRS-J2 in 2017 / 2021). O2 stream 120543 finished one pass; follow-on 120544 PD (QOSMaxCpuPerUserLimit on service) |
 | 2026-12-17 | (laptop) | OA pilot: full GOMECC track first (your decision): config/oa_gomecc.yaml (make_biogoship_config.py now takes --time-col / --phase / --data-root / --no-seasons / --exclude-products; biogoship.yaml regenerates byte-identical), 2 zones, 48 boxes, 2017 and 2021 windows, six products; steps O1 inventory, O2 stream, O3 embed |
 | 2026-12-17 | 120533-120541 / (laptop) | J5T evaluation queued (afterok:120479): BGS embed 120533, bench 120534, diagnose 120535-120538; Florida embed 120539, probes / robust 120540, G-fair 120541. OA pilot Tier 1 built: scripts/oa_embed.py + cluster/oa_embed.sbatch (v3_A_s1 + j5_A_s1 at the 525 GOMECC samples, causal / retro, QC per sample); embed now also writes qc_<window>_<pace>.npz (days to the most recent observation, observations by sensor, physics days) |
 | 2026-12-17 | (laptop) | J5T evaluation written to queue behind 120479 (afterok): Bio-GO-SHIP embed visible / nophys / modis + bench + 4 diagnose jobs; Florida embed, probes / robust, G-fair with temperature. Embed logs now print observations by sensor and how many samples got physics input; granite_fair.py takes '<run>/e1:<pace>' sets and --pairs 'a~b'. RESULTS.md D6: why Granite / raw change between columns, MODIS data volume, plan |
