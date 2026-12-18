@@ -248,7 +248,7 @@ class PointSet(torch.utils.data.Dataset):
         t = datetime.fromisoformat(str(r["time_utc"]).replace("Z", "+00:00")).timestamp() - self.offset
         s = self.seq.sequence_for_point(float(r["lat"]), float(r["lon"]), t)
         item = {"k": k, "obs": [], "mode": "eval", "raw": np.full(len(MODIS_REF_WL), np.nan), "nb": None, "nbs": {},
-                "n_obs": 0, "n_pace": 0, "span": np.nan, "products": {}, "phys_days": -1}
+                "n_obs": 0, "n_pace": 0, "span": np.nan, "products": {}, "phys_days": -1, "recent": np.nan}
         if s is None:
             return item
         nb = _nb_cells(s["cell"])
@@ -270,7 +270,8 @@ class PointSet(torch.utils.data.Dataset):
                 item["raw"] = np.nanmean(np.stack(raws), axis=0)
         if obs:   # --pool-radii: E1 also averaged over larger neighbourhoods (e1r<radius>)
             item["nbs"] = {r: _nb_cells(s["cell"], radius=r) for r in self.radii}
-        item.update(obs=obs, nb=nb if obs else None, span=max(dts) if dts else np.nan, n_obs=sum(bool(o["cell_valid"][nb].any()) for o in obs),
+        item.update(obs=obs, nb=nb if obs else None, span=max(dts) if dts else np.nan,
+                    recent=min(dts) if dts else np.nan, n_obs=sum(bool(o["cell_valid"][nb].any()) for o in obs),
                     n_pace=sum(bool(o["is_pace"] and o["cell_valid"][nb].any()) for o in obs))
         if self.physics:
             from .data import physics_item
@@ -283,7 +284,7 @@ class PointSet(torch.utils.data.Dataset):
 
 def _collate_points(items: list[dict]) -> tuple[dict | None, list[dict]]:
     keep = [it for it in items if it["obs"]]
-    meta = [{k: it[k] for k in ("k", "raw", "nb", "nbs", "n_obs", "n_pace", "span", "products", "phys_days")}
+    meta = [{k: it[k] for k in ("k", "raw", "nb", "nbs", "n_obs", "n_pace", "span", "products", "phys_days", "recent")}
             for it in items]
     return (collate(keep) if keep else None), meta
 
@@ -386,6 +387,8 @@ def embed(cfg, models: list[tuple[Model, dict]], out_dir: Path, tcfg: dict, wind
                 span = np.full(n, np.nan, np.float32)
                 products: dict[str, int] = {}
                 phys_days = np.full(n, -1, np.int16)
+                recent = np.full(n, np.nan, np.float32)
+                by_sensor: dict[str, np.ndarray] = {}
                 for gi, (sd, gmodels) in enumerate(groups.items()):
                     ds = PointSet(cfg, pts, window, pace, int(tcfg["data"]["length"]), sensors, off, physics=phys,
                                   stats=sd)
@@ -396,8 +399,10 @@ def embed(cfg, models: list[tuple[Model, dict]], out_dir: Path, tcfg: dict, wind
                                 raw[mm["k"]], n_obs[mm["k"]], n_pace[mm["k"]] = mm["raw"], mm["n_obs"], mm["n_pace"]
                                 span[mm["k"]] = mm["span"]
                                 phys_days[mm["k"]] = mm["phys_days"]
+                                recent[mm["k"]] = mm["recent"]
                                 for pr, c in mm["products"].items():
                                     products[pr] = products.get(pr, 0) + c
+                                    by_sensor.setdefault(pr, np.zeros(n, np.int16))[mm["k"]] = c
                         if bt is None:
                             continue
                         # collate keeps items with observations, in order; those are exactly the ones with nb set
@@ -416,6 +421,11 @@ def embed(cfg, models: list[tuple[Model, dict]], out_dir: Path, tcfg: dict, wind
                 log(f"embed {window}/{pace}: {len(groups)} sets of normalisation statistics: "
                     + "; ".join(f"{sd} ({', '.join(i['run'] for _, i in g)})" for sd, g in groups.items()))
             feats, raw, n_obs, n_pace, span = _combine_offsets(parts, spec["offsets"])
+            # per-sample QC (last offset): days to the most recent observation used, observations by sensor,
+            # physics days in the lookback (-1 = no physics input)
+            np.savez_compressed(out_dir / f"qc_{window}_{pace}.npz", key=pts["key"].to_numpy().astype(str),
+                                recent_days=recent, phys_days=phys_days,
+                                **{f"n_{pr}": v for pr, v in by_sensor.items()})
             dest = out_dir / f"embeddings_{window}_{pace}.npz"
             np.savez_compressed(dest, key=pts["key"].to_numpy().astype(str), raw=raw, n_obs=n_obs, n_pace=n_pace,
                                 span_days=span, **feats)

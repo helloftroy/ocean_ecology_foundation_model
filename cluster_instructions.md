@@ -1013,7 +1013,25 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## J5T evaluation, queued behind training 120479 (2026-12-17) ▶️ to submit now
+## OA pilot: embeddings at the GOMECC samples, Tier 1 (2026-12-17) ▶️ to submit
+
+Request from the OA-pilot session (`../OA_pilot_oefm_request.md`): embeddings of the Florida-only model
+(v3_A_s1) and J5 (j5_A_s1; both beat Granite in G-fair) at the 525 GOMECC-3 (2017) / GOMECC-4 (2021)
+surface samples (`config/oa_pilot_points.csv`, a copy of `../OA_pilot_oefm_points.csv`), causal (main)
+and retro, E1 over 3 x 3, 5 x 5 and 11 x 11 cells, with per-sample QC. Tier 1 = the 71 GOMECC-4 samples in
+the pilot regions (fall 2021 window, imagery on disk). Everything else comes out NaN with a reason
+(outside the pilot tiles, or 2017 outside the imagery years); Tier 2 (rest of GOMECC-4) and Tier 3 (2017)
+need new downloads, not started. One 1g slice, minutes.
+
+```bash
+git pull
+sbatch --account=191001-366746 cluster/oa_embed.sbatch
+```
+Paste back: the log tail (`tail -30 logs/oefm_oa_embed_<id>.out`: status counts and embedded samples by
+region). Copy `data/runs/oa_pilot/` (oa_*.csv, oa_manifest.json; the npz are the same data) to
+`../eval_results/oa_pilot/`, for the OA-pilot session.
+
+## J5T evaluation, queued behind training 120479 (2026-12-17) ▶️ queued: BGS embed 120533, bench 120534, diagnose 120535-120538; Florida embed 120539, probes / robust 120540, G-fair 120541
 
 All jobs wait for J5T (afterok:120479, so they never start on a failed run) and run on 1g slices or CPU,
 beside T2 (full GPU, starts after J5T). Bio-GO-SHIP: J5 and J5T embedded with J5T's SST (visible), without
@@ -2457,6 +2475,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-17 | 120533-120541 / (laptop) | J5T evaluation queued (afterok:120479): BGS embed 120533, bench 120534, diagnose 120535-120538; Florida embed 120539, probes / robust 120540, G-fair 120541. OA pilot Tier 1 built: scripts/oa_embed.py + cluster/oa_embed.sbatch (v3_A_s1 + j5_A_s1 at the 525 GOMECC samples, causal / retro, QC per sample); embed now also writes qc_<window>_<pace>.npz (days to the most recent observation, observations by sensor, physics days) |
 | 2026-12-17 | (laptop) | J5T evaluation written to queue behind 120479 (afterok): Bio-GO-SHIP embed visible / nophys / modis + bench + 4 diagnose jobs; Florida embed, probes / robust, G-fair with temperature. Embed logs now print observations by sensor and how many samples got physics input; granite_fair.py takes '<run>/e1:<pace>' sets and --pairs 'a~b'. RESULTS.md D6: why Granite / raw change between columns, MODIS data volume, plan |
 | 2026-12-17 | 120499 / 120500 / 120502 / 120503 | All ✅, CSVs in eval_results/biogoship_j5n, stage2_j5n, biogoship_diag. T1: j5n ~ j5 on Bio-GO-SHIP (paired all KOs causal 8.15 vs 7.82, + T 12.30 vs 11.66, Granite 13.99; extended 9.48 vs 9.51); Florida j5n - j5 16S -0.008 to -0.020, 18S +0.006, fish MaxN -0.022. D6: MODIS-only E1 + SST 9.73 vs visible 11.82 (all tiles), 7.78 vs 10.98 (2018+); raw + SST 12.33 / 7.62 barely moves, so E1's edge over raw comes from OLCI / VIIRS contexts. causal/modis span median 26.0 d, p90 29.2: oldest of the observations used, near the window start because MODIS-only contexts are thinner (16-observation cap), not a date error |
 | 2026-12-16 | 120498 / 120501 | E1n embed ✅ (11:02): retro/drop 1,627 of 1,800 samples with a valid 3x3 observation; effective rank E1 j5n 99.5 vs j5 109.1 (e1r5 92.8 vs 97.4, e3 261.0 vs 290.9). D6 MODIS-only embed ✅ (10:52): retro/modis 1,549 of 1,800 valid (visible 1,627), span of observations used median 13.1 d, 90th pct 14.7 d from the window end (visible: 5.1 / 12.7), to look at with the causal line; E1 ranks as visible (j5 109.6, v3 111.3). Scoring 120499 / 120502 / 120503 running |
