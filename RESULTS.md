@@ -1736,6 +1736,14 @@ Reading:
 - **Sensor proportions (next).** The share of each sensor in the contexts matters: at the evaluation points
   (Florida and Bio-GO-SHIP) the embedding log now prints observations by sensor (from the J5T evaluation
   on); the share in the training sequences, Florida vs corridors by year, is a separate count (to build).
+- **Sensor mix at the evaluation points (J5T embeds 120533 / 120539, 2026-12-18; observations in the
+  samples' 3 x 3 cells, causal window).** Bio-GO-SHIP (1,665 of 1,800 samples with an observation): VIIRS-SNPP
+  29.4 %, MODIS 20.7, VIIRS-J1 19.0, OLCI-A 13.6, OLCI-B 10.0, VIIRS-J2 6.4, PACE 0.9 (retro nearly the same).
+  Florida (9,992 of 10,725): VIIRS-J1 24.3 %, VIIRS-SNPP 23.4, MODIS 14.7, OLCI-B 13.5, OLCI-A 13.0, VIIRS-J2
+  7.8, PACE 3.3. Pooled over all years the two mixes are close: Bio-GO-SHIP leans a little more on MODIS
+  (+6 points) and VIIRS-SNPP (+6) and has less PACE; OLCI is similar (23.6 vs 26.5 %). So the overall mix does
+  not by itself explain the open-ocean gap; the D6 effect sits in the thinner MODIS-heavy contexts of the
+  early cruises, which a per-year breakdown will show. The share in the training sequences is still to count.
 - **Plan (your decision, 2026-12-17):** repeat the MODIS-only test on J5T (queued with its evaluation), in
   case training with SST changes this. Sensor dropout stays a candidate, after we reach or pass Granite;
   robustness comes second.
