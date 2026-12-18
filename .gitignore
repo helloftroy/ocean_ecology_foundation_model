@@ -19,3 +19,6 @@ __pycache__/
 config/eval_points_private.csv
 # QC paste-backs from Ptolemy
 onepoint5/
+
+# personal notes, kept local only
+/RESULTS.md
