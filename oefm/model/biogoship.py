@@ -142,23 +142,25 @@ class with_temperature:
     Options (diagnose2): n_lin > 0 = the n_lin columns before the temperature are extra covariates, standardised
     and appended linearly (SST field: tile SD, gradient); interact > 0 = also the products of the first
     `interact` processed embedding columns (the leading PCs at pcs 32) with standardised temperature, all
-    fitted inside the fold (optics x temperature interactions a ridge cannot form from additive terms)."""
+    fitted inside the fold (optics x temperature interactions a ridge cannot form from additive terms).
+    spline_weight w != 1 multiplies the spline columns by w, which divides their ridge penalty by w^2 (the
+    embedding columns keep theirs): w = 100 leaves the spline practically unpenalised (diagnose --diag-sst-weight)."""
 
-    def __init__(self, be, n_lin: int = 0, interact: int = 0):
+    def __init__(self, be, n_lin: int = 0, interact: int = 0, spline_weight: float = 1.0):
         self.be, self.orig = be, be.features_fold
-        self.n_lin, self.interact = n_lin, interact
+        self.n_lin, self.interact, self.w = n_lin, interact, spline_weight
 
     def __enter__(self):
         from sklearn.preprocessing import SplineTransformer, StandardScaler
 
-        orig, n_lin, inter = self.orig, self.n_lin, self.interact
+        orig, n_lin, inter, w = self.orig, self.n_lin, self.interact, self.w
 
         def fold(x, tr, te, pcs):
             e, lin, t = x[:, :x.shape[1] - 1 - n_lin], x[:, x.shape[1] - 1 - n_lin:-1], x[:, -1:]
             s = StandardScaler().fit(t[tr])
             za, zb = s.transform(t[tr]), s.transform(t[te])
             sp = SplineTransformer(n_knots=8, degree=3, extrapolation="linear").fit(za)
-            ta, tb = sp.transform(za), sp.transform(zb)
+            ta, tb = sp.transform(za) * w, sp.transform(zb) * w
             if n_lin:
                 sl = StandardScaler().fit(lin[tr])
                 ta, tb = np.hstack([ta, sl.transform(lin[tr])]), np.hstack([tb, sl.transform(lin[te])])
@@ -279,7 +281,7 @@ def year_suffix(years) -> str:
 
 
 def diagnose(cfg, out_dir: Path, windows, sst_file: Path, log=print, pace: str = "visible",
-             years: tuple | None = None) -> None:
+             years: tuple | None = None, spline_weight: float | None = None) -> None:
     """Why is E1 below Granite on Bio-GO-SHIP? Probe-side tests on one common set of paired tiles (every
     embedding, in-situ temperature and satellite SST present), the bundle's protocol otherwise unchanged:
       - all dimensions (pcs 0) vs the protocol's 32 PCs, for E1 and for Granite (512 dimensions both);
@@ -287,7 +289,12 @@ def diagnose(cfg, out_dir: Path, windows, sst_file: Path, log=print, pace: str =
         channel) as the same cubic spline, alone and added to each set, at 32 PCs and at pcs 0;
       - E1 pooled over larger neighbourhoods (e1r2 = 5 x 5 cells, e1r5 = 11 x 11 ~ 13 km, Granite's tile is
         12.6 km), when the embeddings were made with --pool-radii.
-    -> biogoship_diagnose.csv (same columns as biogoship_paired.csv)."""
+    spline_weight (--diag-sst-weight w): only the runs with a covariate (T or SST spline alone and added to
+    each set), the spline multiplied by w so the ridge barely shrinks it (w = 100: practically unpenalised;
+    the same as fitting the spline by least squares and the embedding by ridge on what it leaves). Tests
+    whether the shared penalty keeps the probe from using the downstream temperature (J5T's C, 2026-12-19).
+    -> biogoship_diagnose[_<pace>][_<years>][_w<w>].csv (same columns as biogoship_paired.csv); each run's
+    bundle folder eval_<name> (per_cruise.csv, predictions) carries the same suffix."""
     import re
 
     import pandas as pd
@@ -310,6 +317,8 @@ def diagnose(cfg, out_dir: Path, windows, sst_file: Path, log=print, pace: str =
         log(f"diagnose: no {sst_file}; the +SST sets are skipped (run scripts/biogoship_sst.py)")
     gran = be.load_features(bundle / "granite" / "tile_embeddings.npy", tiles)
     res = []
+    wtag = "" if spline_weight is None else f"w{spline_weight:g}"
+    sfx = ("" if pace == "visible" else f"_{pace}") + year_suffix(years) + (f"_{wtag}" if wtag else "")
     for window in windows:
         feats = sample_features(out_dir, window, pace)
         if not feats:
@@ -332,14 +341,15 @@ def diagnose(cfg, out_dir: Path, windows, sst_file: Path, log=print, pace: str =
             pcs_list = [32] if name == "raw" else [32, 0]
             for p in pcs_list:
                 tag = "" if p == 32 else "_pcs0"
-                runs.append((f"{name}{tag}", f, p, None))
+                if not wtag:
+                    runs.append((f"{name}{tag}", f, p, None))
                 for cn, cv in covs.items():
-                    runs.append((f"{name}{tag}+{cn}", plus_temperature(f, cv), p, cn))
+                    runs.append((f"{name}{tag}+{cn}{wtag}", plus_temperature(f, cv), p, cn))
         for rname, f, p, cn in runs:
-            full = f"{rname}_{window}"
+            full = f"{rname}_{window}{sfx}"
             log(f"diagnose {full} (pcs {p})")
             if cn is not None:
-                with with_temperature(be):
+                with with_temperature(be, spline_weight=spline_weight or 1.0):
                     part = be.run(bundle, f, full, TARGETS, p, keep)
             else:
                 part = be.run(bundle, f, full, TARGETS, p, keep)
@@ -348,7 +358,6 @@ def diagnose(cfg, out_dir: Path, windows, sst_file: Path, log=print, pace: str =
     if not res:
         return
     d = pd.concat(res)
-    sfx = ("" if pace == "visible" else f"_{pace}") + year_suffix(years)
     d.to_csv(out_dir / f"biogoship_diagnose{sfx}.csv", index=False)
     log(f"-> {out_dir / f'biogoship_diagnose{sfx}.csv'}")
     log("Bio-GO-SHIP diagnose: explained % of non-technical variance")
@@ -356,7 +365,7 @@ def diagnose(cfg, out_dir: Path, windows, sst_file: Path, log=print, pace: str =
                       sort=False)[TARGETS].mul(100).round(2).to_string())
 
 
-DIAG2_SETS = ("granite", "raw", "j5_A_s1/e1", "j5_A_s1/e1r5", "v3_A_s1/e1")
+DIAG2_SETS = ("granite", "raw", "j5_A_s1/e1", "j5_A_s1/e1r5", "v3_A_s1/e1", "j5t_A_s1/e1")
 
 
 def diagnose2(cfg, out_dir: Path, windows, sst_file: Path, interact: int = 10, log=print, pace: str = "visible",
@@ -770,6 +779,9 @@ def main(argv=None) -> None:
                          "output biogoship_diagnose[2]_<pace>.csv")
     ap.add_argument("--diag-years", nargs=2, default=None, metavar=("FROM", "TO"),
                     help="diagnose / diagnose2: only tiles sampled in these years ('-' = open), e.g. 2018 -")
+    ap.add_argument("--diag-sst-weight", type=float, default=None,
+                    help="diagnose: only the + T / + SST runs, spline columns x this weight (100 = practically "
+                         "unpenalised); output biogoship_diagnose[...]_w<weight>.csv")
     ap.add_argument("--sst-file", default=None,
                     help="diagnose: per-sample satellite SST (scripts/biogoship_sst.py; default "
                          "<data_root>/eval_external/biogoship_sst.csv)")
@@ -824,7 +836,8 @@ def main(argv=None) -> None:
         extended(cfg, out_dir, args.windows, args.pcs, tuple(args.sets_other))
     if "diagnose" in args.steps:
         sf = Path(args.sst_file) if args.sst_file else cfg.data_root / "eval_external" / "biogoship_sst.csv"
-        diagnose(cfg, out_dir, args.windows, sf, pace=args.diag_pace, years=diag_years(args))
+        diagnose(cfg, out_dir, args.windows, sf, pace=args.diag_pace, years=diag_years(args),
+                 spline_weight=args.diag_sst_weight)
     if "diagnose2" in args.steps:
         sf = Path(args.sst_file) if args.sst_file else cfg.data_root / "eval_external" / "biogoship_sst.csv"
         diagnose2(cfg, out_dir, args.windows, sf, pace=args.diag_pace, years=diag_years(args))
