@@ -1013,7 +1013,7 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## OA pilot: GOMECC-3 / -4 imagery, then embeddings (2026-12-17) ▶️ O1 120542 ✅ (159.8 GB), O2 120543 ✅ (all 1,452 files tiled, index written; follow-on 120544 to cancel), O3 to submit
+## OA pilot: GOMECC-3 / -4 imagery, then embeddings (2026-12-17) ✅ O1 120542 (159.8 GB), O2 120543 (all 1,452 files tiled), O3 120554: 516 of 525 embedded (RESULTS.md, OA pilot)
 
 The GOMECC tiles can also go into a later training run (Gulf coverage outside the pilot regions).
 
@@ -2496,6 +2496,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-18 | 120535 / 120540 / 120554 | J5T Florida (120540): J5T - J5 eDNA siteout +0.026 [+0.011, +0.042], blockout +0.013 [+0.002, +0.026]; its SST +0.014 to +0.018; SFER siteout -0.039. BGS 2018+ diagnose (120535): J5T E1 pcs 0 10.10 (J5 8.97, Granite 12.77; De 20.60 > Granite 19.45), but at 32 PCs J5T + SST 7.63 vs J5 + SST 10.98 (C 21.37 vs SST alone 40.40): to check the 49 samples without SST input. OA embed 120554 ✅: 516 of 525 (7 cloud, 2 outside tiles); 120565 stray stream follow-on to cancel |
 | 2026-12-18 | 120533 / 120539 / 120543 | Sensor mix at the evaluation points (causal): Bio-GO-SHIP VIIRS-SNPP 29.4 %, MODIS 20.7, VIIRS-J1 19.0, OLCI-A 13.6, OLCI-B 10.0, VIIRS-J2 6.4, PACE 0.9; Florida VIIRS-J1 24.3, VIIRS-SNPP 23.4, MODIS 14.7, OLCI-B 13.5, OLCI-A 13.0, VIIRS-J2 7.8, PACE 3.3; Florida physics input 10,725 of 10,725. OA stream 120543 ✅: first batch 5 ok / 195 failed (retried), then 7 batches of 200 + 47, all 1,452 files ok (5 + 1,447); index v3 oa_gomecc 1,658,423 tile observations, 5,202,017 overpasses. 120544 (follow-on) to cancel; O3 next |
 | 2026-12-18 | 120479 / 120533 / 120539 / 120542-120544 | J5T training ✅ (Dec 17 21:12): 30,000 steps in 34.92 h, 30.6 seq/s, loader wait 5 %, 26.5 GB; last loss 0.57 (MODIS 0.27, VIIRS 0.33, OLCI 1.00, PACE 0.68); effective rank E1 97.9 (J5 112.2, J5n 101.2). BGS embed 120533 ✅: J5T E1 rank 97.6 (J5 109.6), E3 246.1 (291.6), e1r5 89.3 (98.7); physics input 1,751 of 1,800 samples (49 none: tile outside the cube or no data), median 90 of 90 days. Florida embed 120539 ✅ (seasonal/nophys: J5T E1 rank 73.8 vs J5 87.9; sensors at the Florida points VIIRS-J1 26.3 %, VIIRS-SNPP 24.1, MODIS 15.2, OLCI-A 12.1, OLCI-B 11.7, VIIRS-J2 7.5, PACE 3.2). OA O1 inventory 120542 ✅: 159.8 GB (MODIS 12.5, OLCI-A 59.7, OLCI-B 28.6, VIIRS-J1 20.0, VIIRS-SNPP 39.0; no VIIRS-J2 in 2017 / 2021). O2 stream 120543 finished one pass; follow-on 120544 PD (QOSMaxCpuPerUserLimit on service) |
 | 2026-12-17 | (laptop) | OA pilot: full GOMECC track first (your decision): config/oa_gomecc.yaml (make_biogoship_config.py now takes --time-col / --phase / --data-root / --no-seasons / --exclude-products; biogoship.yaml regenerates byte-identical), 2 zones, 48 boxes, 2017 and 2021 windows, six products; steps O1 inventory, O2 stream, O3 embed |
