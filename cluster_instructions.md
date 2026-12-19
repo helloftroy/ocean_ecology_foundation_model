@@ -1013,6 +1013,23 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
+## Weekend CPU jobs (2026-12-18) ▶️ to submit
+
+*W1. Sensor mix of the training sequences (scripts/sensor_mix.py; index only, no tiles; CPU).* For J5 (Florida
++ corridors), J5n uses the same pool with natural weights, and Florida-only (pilot) for reference. Uses the
+training loader's selection (split train, retro, length 16, random selection) on 50,000 sampled anchors per
+domain. Compare with the evaluation points (RESULTS.md D6: Bio-GO-SHIP by year; Florida points).
+```bash
+git pull
+for C in j5_florida_biogoship pilot; do
+  sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --cpus-per-task=4 --mem=160G --time=48:00:00 \
+    --job-name=oefm_sensor_mix --output=logs/%x_%j.out \
+    --wrap "source cluster/env.sh && OEFM_CONFIG=config/$C.yaml python scripts/sensor_mix.py --out data/reports/sensor_mix_$C"
+done
+```
+Paste back `tail -60 logs/oefm_sensor_mix_<id>.out` for each; copy `data/reports/sensor_mix_*.csv` to
+`../eval_results/sensor_mix/`.
+
 ## OA pilot: GOMECC-3 / -4 imagery, then embeddings (2026-12-17) ✅ O1 120542 (159.8 GB), O2 120543 (all 1,452 files tiled), O3 120554: 516 of 525 embedded (RESULTS.md, OA pilot)
 
 The GOMECC tiles can also go into a later training run (Gulf coverage outside the pilot regions).
@@ -2496,6 +2513,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-18 | (laptop) | BGS sensor mix by year from the J5T QC: pre-2018 contexts are MODIS + VIIRS-SNPP only (2016: 55 / 39 / OLCI-A 6 %), and Florida training starts 2018-02. W1 built: scripts/sensor_mix.py (training-sequence sensor mix by domain x year, index only) |
 | 2026-12-18 | (laptop) | J5T BGS QC: the 49 samples without SST input also have no optical observation (P02-2022 35, I07N-2018 7, others 1-3), so they are not embedded or scored; every embedded sample has 90 of 90 SST days. The 32-PC J5T + SST drop has another cause: next, per-cruise predictions from bench 120534 and the nophys diagnose 120536 |
 | 2026-12-18 | 120535 / 120540 / 120554 | J5T Florida (120540): J5T - J5 eDNA siteout +0.026 [+0.011, +0.042], blockout +0.013 [+0.002, +0.026]; its SST +0.014 to +0.018; SFER siteout -0.039. BGS 2018+ diagnose (120535): J5T E1 pcs 0 10.10 (J5 8.97, Granite 12.77; De 20.60 > Granite 19.45), but at 32 PCs J5T + SST 7.63 vs J5 + SST 10.98 (C 21.37 vs SST alone 40.40): to check the 49 samples without SST input. OA embed 120554 ✅: 516 of 525 (7 cloud, 2 outside tiles); 120565 stray stream follow-on to cancel |
 | 2026-12-18 | 120533 / 120539 / 120543 | Sensor mix at the evaluation points (causal): Bio-GO-SHIP VIIRS-SNPP 29.4 %, MODIS 20.7, VIIRS-J1 19.0, OLCI-A 13.6, OLCI-B 10.0, VIIRS-J2 6.4, PACE 0.9; Florida VIIRS-J1 24.3, VIIRS-SNPP 23.4, MODIS 14.7, OLCI-B 13.5, OLCI-A 13.0, VIIRS-J2 7.8, PACE 3.3; Florida physics input 10,725 of 10,725. OA stream 120543 ✅: first batch 5 ok / 195 failed (retried), then 7 batches of 200 + 47, all 1,452 files ok (5 + 1,447); index v3 oa_gomecc 1,658,423 tile observations, 5,202,017 overpasses. 120544 (follow-on) to cancel; O3 next |
