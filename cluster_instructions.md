@@ -1013,11 +1013,11 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## T2 evaluation: j5b (Bio-GO-SHIP corridors only) vs J5 (2026-12-19) ▶️ to submit
+## T2 evaluation: j5b (Bio-GO-SHIP corridors only) vs J5 (2026-12-19) ▶️ submitted: BGS embed 120575, bench 120576, diagnose 120577 / 120578, Florida 120579
 
 T2 j5b_A_s1 finished (120495, 32.55 h, 30,000 steps, effective rank E1 93.4). Same benchmarks as T1:
-Bio-GO-SHIP embed (visible + MODIS-only, since j5b trains on the 2011-2016 MODIS / SNPP corridor windows
-too), bench + diagnose on all tiles, 2018+ and MODIS-only; Florida probes / robust as a transfer test
+Bio-GO-SHIP embed (visible + MODIS-only; training imagery is 2018-2025 for every run, so pre-2018
+cruises are MODIS / SNPP contexts no run has seen), bench + diagnose on all tiles, 2018+ and MODIS-only; Florida probes / robust as a transfer test
 (j5b never saw Florida tiles). Embeds on 1g slices beside T3; scoring on CPU.
 
 ```bash
@@ -2538,6 +2538,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-19 | 120534 (diagnose part) / 120536-120538 / 120541 / W1 | Full logs read: earlier tails were retro rows. All-tile causal: J5T@nophys 32 PCs + SST 11.67 / C 38.45 vs J5T 10.30 / 25.87, so the SST input causes the break; J5T pcs 0 12.71 (Granite 13.99, J5 + SST 11.82), gap mostly C 31.31 vs 44.16. G-fair: J5T + T > Granite + T everywhere. W1: training imagery is 2018-2025 only (BGS pool 64 % 2024-2025). T2 evaluation submitted: BGS embed 120575, bench 120576, diagnose 120577 / 120578, Florida 120579 |
 | 2026-12-19 | 120495 / 120536-120538 / 120541 / 120567-120568 | T2 j5b done (32.55 h, rank 93.4); evaluation section added. J5T diagnose: nophys (120536) 32 PCs + SST no longer breaks (e1r5 + SST all KOs 12.90, C 40.38), so the break comes from the SST input; MODIS-only (120537 / 120538) still breaks. G-fair 120541: last block of the tail: J5T + T beats Granite + T on three schemes (+0.117 to +0.169, 4th scheme interval crosses 0), J5T - J5 (+T) +0.042 / -0.018 / +0.014; full summary to read. W1: BGS training pool MODIS 12.2 %, PACE 9.4 % vs evaluation points 20.7 % / 0.9 %; no Florida sequence is MODIS-only |
 | 2026-12-18 | (laptop) | BGS sensor mix by year from the J5T QC: pre-2018 contexts are MODIS + VIIRS-SNPP only (2016: 55 / 39 / OLCI-A 6 %), and Florida training starts 2018-02. W1 built: scripts/sensor_mix.py (training-sequence sensor mix by domain x year, index only) |
 | 2026-12-18 | (laptop) | J5T BGS QC: the 49 samples without SST input also have no optical observation (P02-2022 35, I07N-2018 7, others 1-3), so they are not embedded or scored; every embedded sample has 90 of 90 SST days. The 32-PC J5T + SST drop has another cause: next, per-cruise predictions from bench 120534 and the nophys diagnose 120536 |
