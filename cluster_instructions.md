@@ -1013,7 +1013,32 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## Weekend CPU jobs (2026-12-18) ▶️ to submit
+## T2 evaluation: j5b (Bio-GO-SHIP corridors only) vs J5 (2026-12-19) ▶️ to submit
+
+T2 j5b_A_s1 finished (120495, 32.55 h, 30,000 steps, effective rank E1 93.4). Same benchmarks as T1:
+Bio-GO-SHIP embed (visible + MODIS-only, since j5b trains on the 2011-2016 MODIS / SNPP corridor windows
+too), bench + diagnose on all tiles, 2018+ and MODIS-only; Florida probes / robust as a transfer test
+(j5b never saw Florida tiles). Embeds on 1g slices beside T3; scoring on CPU.
+
+```bash
+git pull
+e=$(sbatch --parsable --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="j5_A_s1 j5b_A_s1",TAG=j5b,EXTRA="--batch 4 --pool-radii 1 5 --paces visible modis" cluster/biogoship_embed.sbatch)
+sbatch --account=191001-366746 --gres=none --dependency=afterok:$e \
+  --export=ALL,TAG=j5b,STEPS="paired split extended report diagnose" cluster/biogoship_bench.sbatch
+for X in "--diag-years 2018 -" "--diag-pace modis"; do
+  sbatch --account=191001-366746 --gres=none --dependency=afterok:$e \
+    --export=ALL,TAG=j5b,STEPS="diagnose",EXTRA="$X" cluster/biogoship_bench.sbatch
+done
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="j5_A_s1 j5b_A_s1",TAG=stage2_j5b,EXTRA="--batch 4 --windows causal retro retro1 retro3 seasonal --steps embed probes robust --robust rotate bootstrap spatial --extra-features data/eval_external/physics_v3.npz --concat j5_A_s1/e1+physics/all j5b_A_s1/e1+physics/all" cluster/evaluate.sbatch
+echo "BGS embed $e"
+```
+Paste back: the job ids; later the full diagnose output (`sed -n '/diagnose/,$p'`) of each bench log. Copy
+`data_biogoship/runs/eval_j5b/biogoship_*.csv` to `eval_results/biogoship_j5b/` and
+`data/runs/eval_stage2_j5b/*.csv` to `eval_results/stage2_j5b/`.
+
+## Weekend CPU jobs (2026-12-18) ✅ W1 120567 (j5_florida_biogoship), 120568 (pilot)
 
 *W1. Sensor mix of the training sequences (scripts/sensor_mix.py; index only, no tiles; CPU).* For J5 (Florida
 + corridors), J5n uses the same pool with natural weights, and Florida-only (pilot) for reference. Uses the
@@ -2513,6 +2538,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-19 | 120495 / 120536-120538 / 120541 / 120567-120568 | T2 j5b done (32.55 h, rank 93.4); evaluation section added. J5T diagnose: nophys (120536) 32 PCs + SST no longer breaks (e1r5 + SST all KOs 12.90, C 40.38), so the break comes from the SST input; MODIS-only (120537 / 120538) still breaks. G-fair 120541: J5T + T beats Granite + T on all three eDNA columns (+0.117 to +0.169); J5T - J5 (+T) +0.042 / -0.018 / +0.014. W1: BGS training pool MODIS 12.2 %, PACE 9.4 % vs evaluation points 20.7 % / 0.9 %; no Florida sequence is MODIS-only |
 | 2026-12-18 | (laptop) | BGS sensor mix by year from the J5T QC: pre-2018 contexts are MODIS + VIIRS-SNPP only (2016: 55 / 39 / OLCI-A 6 %), and Florida training starts 2018-02. W1 built: scripts/sensor_mix.py (training-sequence sensor mix by domain x year, index only) |
 | 2026-12-18 | (laptop) | J5T BGS QC: the 49 samples without SST input also have no optical observation (P02-2022 35, I07N-2018 7, others 1-3), so they are not embedded or scored; every embedded sample has 90 of 90 SST days. The 32-PC J5T + SST drop has another cause: next, per-cruise predictions from bench 120534 and the nophys diagnose 120536 |
 | 2026-12-18 | 120535 / 120540 / 120554 | J5T Florida (120540): J5T - J5 eDNA siteout +0.026 [+0.011, +0.042], blockout +0.013 [+0.002, +0.026]; its SST +0.014 to +0.018; SFER siteout -0.039. BGS 2018+ diagnose (120535): J5T E1 pcs 0 10.10 (J5 8.97, Granite 12.77; De 20.60 > Granite 19.45), but at 32 PCs J5T + SST 7.63 vs J5 + SST 10.98 (C 21.37 vs SST alone 40.40): to check the 49 samples without SST input. OA embed 120554 ✅: 516 of 525 (7 cloud, 2 outside tiles); 120565 stray stream follow-on to cancel |
