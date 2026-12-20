@@ -1013,7 +1013,32 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## j5b beats Granite on Bio-GO-SHIP: intervals, j5b with the SST penalty test, J5bT (2026-12-20) ▶️ to submit
+## Training order: J5bT first, then T3 (resumed), then S3 (2026-12-20, your decision) ▶️ to run
+
+T3 (j5_A_s1_60k, job 120496) is ~2/3 done; it checkpoints every 120 min and a rerun with the same NAME and
+OVERRIDES resumes from data/runs/j5_A_s1_60k/checkpoint.pt, so pausing it costs at most ~2 h of steps.
+Cancel the follow-on first (it is queued afterany on 120496 and would start at once), then T3 itself; J5bT
+then starts as soon as the GPUs are free; T3 resumes after J5bT, S3 after T3. G-fair for j5b in Florida (CPU)
+runs beside them.
+
+```bash
+git pull
+scancel 120571            # T3's queued follow-on
+scancel 120496            # T3 itself (resumes later from its last checkpoint)
+scontrol update job 120594 Dependency=singleton      # J5bT: start when no other oefm_train job runs
+t3=$(sbatch --parsable --account=191001-366746 --dependency=afterany:120594,singleton \
+  --export=ALL,OEFM_CONFIG=config/j5_florida_biogoship.yaml,ARM=A,NAME=j5_A_s1_60k,OVERRIDES="data.tile_store=v3 optim.steps=60000",CHAIN=1 cluster/train.sbatch)
+scontrol update job 120587 Dependency=afterany:$t3,singleton                  # S3 after T3
+sbatch --account=191001-366746 --export=ALL,EMB=stage2_j5b,SUFFIX=_tc,EXTRA="--sets j5_A_s1/e1 j5b_A_s1/e1 --extras temperature --pairs j5b_A_s1/e1@causal~j5_A_s1/e1@causal" cluster/granite_fair.sbatch
+echo "T3 resumed as $t3"
+squeue -u $USER
+```
+Expect: 120594 (J5bT) R within minutes, its follow-on PD; $t3 and 120587 PD (Dependency). The resumed T3 log
+should print "resumed from step ...". Paste back the squeue and the G-fair job id; copy
+`data/runs/granite_fair_stage2_j5b_tc/*.csv` to `eval_results/granite_fair_j5b/` when it finishes.
+Later (after J5bT is evaluated): decide whether T3 / S3 switch to j5b-based runs.
+
+## j5b beats Granite on Bio-GO-SHIP: intervals, j5b with the SST penalty test, J5bT (2026-12-20) ▶️ submitted: w 10 / w 100 120591 / 120592, bootstrap 120593, J5bT 120594
 
 j5b E1 + SST at the protocol's 32 PCs, all tiles causal: 15.14 vs Granite 13.99 / Granite + SST 13.96 (RESULTS.md,
 "T2 j5b evaluation"). Before calling it: (B1) the same SST-penalty variants for j5b (Granite's best probe is
@@ -2607,6 +2632,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-20 | 120591-120594 | Submitted: j5b w 10 / w 100 (120591 / 120592), bootstrap 120593, J5bT 120594. Your decision: J5bT before T3 and S3; order-swap commands added (pause T3, resume after J5bT) plus G-fair for j5b in Florida |
 | 2026-12-20 | files back (S1, S2, T2) | j5b E1 + SST, 32 PCs, all tiles causal 15.14 / C 46.24 vs Granite 13.99 / 44.16 (Granite + SST 13.96, best Granite probe pcs 0 + SST w 10 14.81); 2018+ 13.72 vs 12.77; retro 15.48 vs 14.56; MODIS-only 9.33 vs 13.50. With equal SST-penalty treatment Granite still leads J5T (14.81 vs 13.93). j5b in Florida -0.02 to -0.03 vs J5. Next: j5b w10 / w100, cruise bootstrap (scripts/bgs_boot.py), J5bT |
 | 2026-12-20 | 120534 / 120576-120586 | S1: unpenalised SST spline (w 100) fixes C: J5T pcs 0 + SST 13.10 / C 41.25 (w 1 12.69 / 31.34); J5T@nophys pcs 0 + SST w 100 13.91 / 42.44 / De 21.42 (Granite w 1 13.99 / 44.16). S2: interactions do not help. T2 j5b: paired causal E1 10.67 vs J5 9.51; 2018+ 11 x 11 + SST 13.38 / 42.73 (Granite 12.77); retro j5b E1 4.29 (collapse?). Full logs / CSVs / per-cruise files to bring back |
 | 2026-12-19 | (laptop) | Built `--diag-sst-weight` (diagnose: spline x w, penalty / w^2; run folders now carry the pace / years / weight suffix, so parallel diagnose jobs no longer overwrite each other's per_cruise.csv) and J5T in diagnose2; weekend 2 section (S1-S3). W1 correction: sensor_mix sampled anchors uniformly; with the sampler's PACE-era share 0.3 the BGS training mix is ~MODIS 14.6 %, PACE 4.4 % (samples 20.7 / 0.9 %) |
