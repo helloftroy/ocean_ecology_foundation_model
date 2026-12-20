@@ -1013,7 +1013,7 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## Weekend 2 (2026-12-19): SST penalty test, SST x optics interactions on J5T, J5T with more physics dropout ▶️ to submit
+## Weekend 2 (2026-12-19): SST penalty test, SST x optics interactions on J5T, J5T with more physics dropout ✅ S1 120581-120585, S2 120586; S3 120587 queued behind T3
 
 Why (RESULTS.md, J5T evaluation second part): with all dimensions J5T reaches 12.71 on all KOs (Granite
 13.99) and beats Granite on De, but C stays at 31.31 (Granite 44.16, SST alone 42.08), and adding the SST
@@ -1047,7 +1047,7 @@ sbatch --account=191001-366746 \
   --export=ALL,OEFM_CONFIG=config/j5t_florida_biogoship_sst.yaml,ARM=A,NAME=j5t_pd6_A_s1,OVERRIDES="data.tile_store=v3 stage2.physics=true stage2.physics_dropout=0.6",CHAIN=1 cluster/train.sbatch
 ```
 
-## T2 evaluation: j5b (Bio-GO-SHIP corridors only) vs J5 (2026-12-19) ▶️ submitted: BGS embed 120575, bench 120576, diagnose 120577 / 120578, Florida 120579
+## T2 evaluation: j5b (Bio-GO-SHIP corridors only) vs J5 (2026-12-19) ✅ done: BGS embed 120575, bench 120576, diagnose 120577 / 120578, Florida 120579
 
 T2 j5b_A_s1 finished (120495, 32.55 h, 30,000 steps, effective rank E1 93.4). Same benchmarks as T1:
 Bio-GO-SHIP embed (visible + MODIS-only; training imagery is 2018-2025 for every run, so pre-2018
@@ -2572,6 +2572,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-20 | 120534 / 120576-120586 | S1: unpenalised SST spline (w 100) fixes C: J5T pcs 0 + SST 13.10 / C 41.25 (w 1 12.69 / 31.34); J5T@nophys pcs 0 + SST w 100 13.91 / 42.44 / De 21.42 (Granite w 1 13.99 / 44.16). S2: interactions do not help. T2 j5b: paired causal E1 10.67 vs J5 9.51; 2018+ 11 x 11 + SST 13.38 / 42.73 (Granite 12.77); retro j5b E1 4.29 (collapse?). Full logs / CSVs / per-cruise files to bring back |
 | 2026-12-19 | (laptop) | Built `--diag-sst-weight` (diagnose: spline x w, penalty / w^2; run folders now carry the pace / years / weight suffix, so parallel diagnose jobs no longer overwrite each other's per_cruise.csv) and J5T in diagnose2; weekend 2 section (S1-S3). W1 correction: sensor_mix sampled anchors uniformly; with the sampler's PACE-era share 0.3 the BGS training mix is ~MODIS 14.6 %, PACE 4.4 % (samples 20.7 / 0.9 %) |
 | 2026-12-19 | 120534 (diagnose part) / 120536-120538 / 120541 / W1 | Full logs read: earlier tails were retro rows. All-tile causal: J5T@nophys 32 PCs + SST 11.67 / C 38.45 vs J5T 10.30 / 25.87, so the SST input causes the break; J5T pcs 0 12.71 (Granite 13.99, J5 + SST 11.82), gap mostly C 31.31 vs 44.16. G-fair: J5T + T > Granite + T everywhere. W1: training imagery is 2018-2025 only (BGS pool 64 % 2024-2025). T2 evaluation submitted: BGS embed 120575, bench 120576, diagnose 120577 / 120578, Florida 120579 |
 | 2026-12-19 | 120495 / 120536-120538 / 120541 / 120567-120568 | T2 j5b done (32.55 h, rank 93.4); evaluation section added. J5T diagnose: nophys (120536) 32 PCs + SST no longer breaks (e1r5 + SST all KOs 12.90, C 40.38), so the break comes from the SST input; MODIS-only (120537 / 120538) still breaks. G-fair 120541: last block of the tail: J5T + T beats Granite + T on three schemes (+0.117 to +0.169, 4th scheme interval crosses 0), J5T - J5 (+T) +0.042 / -0.018 / +0.014; full summary to read. W1: BGS training pool MODIS 12.2 %, PACE 9.4 % vs evaluation points 20.7 % / 0.9 %; no Florida sequence is MODIS-only |
