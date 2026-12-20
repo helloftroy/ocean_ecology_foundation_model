@@ -1013,6 +1013,41 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
+## j5b beats Granite on Bio-GO-SHIP: intervals, j5b with the SST penalty test, J5bT (2026-12-20) ▶️ to submit
+
+j5b E1 + SST at the protocol's 32 PCs, all tiles causal: 15.14 vs Granite 13.99 / Granite + SST 13.96 (RESULTS.md,
+"T2 j5b evaluation"). Before calling it: (B1) the same SST-penalty variants for j5b (Granite's best probe is
+pcs 0 + SST w 10, 14.81), then (B2) cruise-bootstrap intervals for the key pairs (scripts/bgs_boot.py, reads
+the bundle's per-run predictions). (B3) J5bT: j5b + MUR SST input (J5T's cube already covers every corridor
+tile; OEFM_PHYSICS_PATH points j5b's config at it). One full-GPU job at a time: J5bT waits for S3 (120587);
+your call whether J5bT should go before S3 instead.
+
+```bash
+git pull
+B="--account=191001-366746 --gres=none"
+w1=$(sbatch --parsable $B --export=ALL,TAG=j5b,STEPS="diagnose",EXTRA="--windows causal --diag-sst-weight 10" cluster/biogoship_bench.sbatch)
+w2=$(sbatch --parsable $B --export=ALL,TAG=j5b,STEPS="diagnose",EXTRA="--windows causal --diag-sst-weight 100" cluster/biogoship_bench.sbatch)
+P=""
+for p in "j5b_A_s1_e1+SST_causal~granite+SST_causal" "j5b_A_s1_e1+SST_causal~granite_causal" \
+         "j5b_A_s1_e1+SST_causal~granite_pcs0+SST_causal" "j5b_A_s1_e1+T_causal~granite+T_causal" \
+         "j5b_A_s1_e1+SST_retro~granite+SST_retro" "j5b_A_s1_e1+SST_causal~j5_A_s1_e1+SST_causal" \
+         "j5b_A_s1_e1+SST_causal~granite_pcs0+SSTw10_causal_w10" \
+         "j5b_A_s1_e1_pcs0+SSTw10_causal_w10~granite_pcs0+SSTw10_causal_w10" \
+         "j5b_A_s1_e1+SSTw10_causal_w10~granite+SSTw10_causal_w10" \
+         "j5b_A_s1_e1_pcs0+SSTw100_causal_w100~granite_pcs0+SSTw100_causal_w100" \
+         "j5t_A_s1_e1_pcs0+SSTw100_causal_nophys_w100~granite_pcs0+SSTw10_causal_w10"; do P="$P --pair $p"; done
+sbatch $B --partition=gpu-a100-mig7 --cpus-per-task=2 --mem=32G --time=48:00:00 --dependency=afterok:$w1:$w2 \
+  --job-name=oefm_bgs_boot --output=logs/%x_%j.out \
+  --wrap "source cluster/env.sh && python scripts/bgs_boot.py $P --out data_biogoship/reports/bgs_boot.csv"
+# B3. J5bT (full GPU, after S3)
+sbatch --account=191001-366746 --dependency=afterany:120587,singleton \
+  --export=ALL,OEFM_CONFIG=config/j5b_biogoship_only.yaml,OEFM_PHYSICS_PATH=$PWD/data/processed/global/tiles/v3/physics/j5t_florida_biogoship_sst/physics_daily.zarr,ARM=A,NAME=j5bt_A_s1,OVERRIDES="data.tile_store=v3 stage2.physics=true",CHAIN=1 cluster/train.sbatch
+```
+Check for B3: the training log header shows `stage2.physics=true`, and data/runs/j5bt_A_s1/train_config.json has
+`stage2.n_physics_vars: 2` and a physics_path ending in `j5t_florida_biogoship_sst/physics_daily.zarr`.
+Paste back: job ids; later `cat logs/oefm_bgs_boot_<id>.out`, and the diagnose logs to eval_results/logs/,
+`data_biogoship/runs/eval_j5b/biogoship_diagnose_w*.csv` to eval_results/biogoship_j5b/, `data_biogoship/reports/bgs_boot.csv`.
+
 ## Weekend 2 (2026-12-19): SST penalty test, SST x optics interactions on J5T, J5T with more physics dropout ✅ S1 120581-120585, S2 120586; S3 120587 queued behind T3
 
 Why (RESULTS.md, J5T evaluation second part): with all dimensions J5T reaches 12.71 on all KOs (Granite
@@ -2572,6 +2607,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-20 | files back (S1, S2, T2) | j5b E1 + SST, 32 PCs, all tiles causal 15.14 / C 46.24 vs Granite 13.99 / 44.16 (Granite + SST 13.96, best Granite probe pcs 0 + SST w 10 14.81); 2018+ 13.72 vs 12.77; retro 15.48 vs 14.56; MODIS-only 9.33 vs 13.50. With equal SST-penalty treatment Granite still leads J5T (14.81 vs 13.93). j5b in Florida -0.02 to -0.03 vs J5. Next: j5b w10 / w100, cruise bootstrap (scripts/bgs_boot.py), J5bT |
 | 2026-12-20 | 120534 / 120576-120586 | S1: unpenalised SST spline (w 100) fixes C: J5T pcs 0 + SST 13.10 / C 41.25 (w 1 12.69 / 31.34); J5T@nophys pcs 0 + SST w 100 13.91 / 42.44 / De 21.42 (Granite w 1 13.99 / 44.16). S2: interactions do not help. T2 j5b: paired causal E1 10.67 vs J5 9.51; 2018+ 11 x 11 + SST 13.38 / 42.73 (Granite 12.77); retro j5b E1 4.29 (collapse?). Full logs / CSVs / per-cruise files to bring back |
 | 2026-12-19 | (laptop) | Built `--diag-sst-weight` (diagnose: spline x w, penalty / w^2; run folders now carry the pace / years / weight suffix, so parallel diagnose jobs no longer overwrite each other's per_cruise.csv) and J5T in diagnose2; weekend 2 section (S1-S3). W1 correction: sensor_mix sampled anchors uniformly; with the sampler's PACE-era share 0.3 the BGS training mix is ~MODIS 14.6 %, PACE 4.4 % (samples 20.7 / 0.9 %) |
 | 2026-12-19 | 120534 (diagnose part) / 120536-120538 / 120541 / W1 | Full logs read: earlier tails were retro rows. All-tile causal: J5T@nophys 32 PCs + SST 11.67 / C 38.45 vs J5T 10.30 / 25.87, so the SST input causes the break; J5T pcs 0 12.71 (Granite 13.99, J5 + SST 11.82), gap mostly C 31.31 vs 44.16. G-fair: J5T + T > Granite + T everywhere. W1: training imagery is 2018-2025 only (BGS pool 64 % 2024-2025). T2 evaluation submitted: BGS embed 120575, bench 120576, diagnose 120577 / 120578, Florida 120579 |
