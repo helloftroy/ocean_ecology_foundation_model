@@ -1013,6 +1013,32 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
+## Fix the training queue deadlock; bootstrap j5b's best vs Granite's best (2026-12-21) ▶️ to run
+
+After T3's job 120496 ended at its 48 h limit (saved at step 40,164), J5bT 120594, resumed T3 120595 and S3 120587
+all stayed PD. Cause: `singleton`. Slurm lets a singleton job start only when no *earlier-submitted* job with
+the same name (oefm_train) is unfinished, pending ones included. S3 (120587) was submitted before J5bT (120594),
+so J5bT waits for S3, S3 waits for T3 (120595), and T3 waits for J5bT: a loop. Fix: plain afterany chains, no
+singleton (each run finishes inside 48 h, so its own follow-on is cancelled and never overlaps the next run).
+
+```bash
+squeue -u $USER -o "%.8i %.10j %.4t %.20r %E"     # check first: reason / dependency of 120594, 120595, 120587
+scontrol update job 120594 Dependency=                       # J5bT: start now
+scontrol update job 120595 Dependency=afterany:120594        # T3 resumes (from step 40,164) after J5bT
+scontrol update job 120587 Dependency=afterany:120595        # S3 after T3
+B="--account=191001-366746 --gres=none"
+sbatch $B --partition=gpu-a100-mig7 --cpus-per-task=2 --mem=32G --time=48:00:00 --job-name=oefm_bgs_boot --output=logs/%x_%j.out \
+  --wrap "source cluster/env.sh && python scripts/bgs_boot.py \
+  --pair 'j5b_A_s1_e1_pcs0+SSTw100_causal_w100~granite_pcs0+SSTw10_causal_w10' \
+  --pair 'j5b_A_s1_e1r5_pcs0+SSTw100_causal_w100~granite_pcs0+SSTw10_causal_w10' \
+  --pair 'j5b_A_s1_e1_pcs0+SSTw10_causal_w10~granite_pcs0+SSTw10_causal_w10' \
+  --pair 'j5b_A_s1_e1_pcs0+SSTw100_causal_w100~granite_causal' \
+  --out data_biogoship/reports/bgs_boot2.csv"
+squeue -u $USER
+```
+Expect 120594 R within minutes. Paste back: squeue, `cat logs/oefm_bgs_boot_120593.out` (all pairs; the tail
+only showed the last) and the new bootstrap log; copy `data_biogoship/reports/bgs_boot*.csv` to `eval_results/biogoship_j5b/`.
+
 ## Training order: J5bT first, then T3 (resumed), then S3 (2026-12-20, your decision) ▶️ to run
 
 T3 (j5_A_s1_60k, job 120496) is ~2/3 done; it checkpoints every 120 min and a rerun with the same NAME and
@@ -2632,6 +2658,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-21 | 120496 / 120591-120595 | T3 120496 hit 48 h (saved step 40,164; you let it finish). J5bT / T3 resume / S3 all PD: singleton loop (S3 submitted before J5bT); fix = plain afterany chain. j5b w 100 pcs 0 + SST 16.49 / C 46.16 (11 x 11 16.62), w 10 15.72 / 48.14 vs Granite best 14.81; bootstrap 120593 (J5T nophys best - Granite best -0.90 [-2.55, +0.98]); extra bootstrap for j5b best vs Granite best |
 | 2026-12-20 | 120591-120594 | Submitted: j5b w 10 / w 100 (120591 / 120592), bootstrap 120593, J5bT 120594. Your decision: J5bT before T3 and S3; order-swap commands added (pause T3, resume after J5bT) plus G-fair for j5b in Florida |
 | 2026-12-20 | files back (S1, S2, T2) | j5b E1 + SST, 32 PCs, all tiles causal 15.14 / C 46.24 vs Granite 13.99 / 44.16 (Granite + SST 13.96, best Granite probe pcs 0 + SST w 10 14.81); 2018+ 13.72 vs 12.77; retro 15.48 vs 14.56; MODIS-only 9.33 vs 13.50. With equal SST-penalty treatment Granite still leads J5T (14.81 vs 13.93). j5b in Florida -0.02 to -0.03 vs J5. Next: j5b w10 / w100, cruise bootstrap (scripts/bgs_boot.py), J5bT |
 | 2026-12-20 | 120534 / 120576-120586 | S1: unpenalised SST spline (w 100) fixes C: J5T pcs 0 + SST 13.10 / C 41.25 (w 1 12.69 / 31.34); J5T@nophys pcs 0 + SST w 100 13.91 / 42.44 / De 21.42 (Granite w 1 13.99 / 44.16). S2: interactions do not help. T2 j5b: paired causal E1 10.67 vs J5 9.51; 2018+ 11 x 11 + SST 13.38 / 42.73 (Granite 12.77); retro j5b E1 4.29 (collapse?). Full logs / CSVs / per-cruise files to bring back |
