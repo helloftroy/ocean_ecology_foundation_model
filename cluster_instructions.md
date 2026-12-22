@@ -2658,6 +2658,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-21 | 120618 / 120594 | Best vs best: j5b pcs 0 + SST w 100 - Granite pcs 0 + SST w 10 +1.68 [-0.02, +3.27]; 11 x 11 +1.81 [+0.06, +3.42], 10/13 cruises. Queue fixed: J5bT 120594 running (follow-on 120617), T3 resume 120595, S3 120587 PD |
 | 2026-12-21 | 120593 / 120618 | Cruise bootstrap: j5b pcs 0 + SST w 100 - Granite pcs 0 + SST w 100 +2.51 [+0.80, +4.24] (10/13 cruises), - protocol Granite +2.50 [+0.77, +4.24]; at the protocol (32 PCs + SST) +1.18 [-1.98, +3.71]; vs Granite's best probe (w 10) +0.91 [-2.78, +3.92]; j5b - J5 (+ SST) +3.32 [+1.79, +5.43] |
 | 2026-12-21 | 120496 / 120591-120595 | T3 120496 hit 48 h (saved step 40,164; you let it finish). J5bT / T3 resume / S3 all PD: singleton loop (S3 submitted before J5bT); fix = plain afterany chain. j5b w 100 pcs 0 + SST 16.49 / C 46.16 (11 x 11 16.62), w 10 15.72 / 48.14 vs Granite best 14.81; bootstrap 120593 (J5T nophys best - Granite best -0.90 [-2.55, +0.98]); extra bootstrap for j5b best vs Granite best |
 | 2026-12-20 | 120591-120594 | Submitted: j5b w 10 / w 100 (120591 / 120592), bootstrap 120593, J5bT 120594. Your decision: J5bT before T3 and S3; order-swap commands added (pause T3, resume after J5bT) plus G-fair for j5b in Florida |
