@@ -1013,7 +1013,7 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## J5bT and T3 (60k) evaluation, plus G-fair for j5b (2026-12-25) ▶️ to submit
+## J5bT and T3 (60k) evaluation, plus G-fair for j5b (2026-12-25) ▶️ submitted: BGS embed 120741, bench 120742, diagnose 120743-120747, bootstrap 120748; Florida embed 120749, probes / robust 120750, G-fair 120751
 
 J5bT (j5bt_A_s1, 120594) and T3 (j5_A_s1_60k, 120495 / 120496 / 120595) finished; S3 (120587, follow-on 120651)
 is training. Same tests as j5b, all in one go: Bio-GO-SHIP embed of j5b, J5bT and T3 (J5bT with its SST,
@@ -2717,6 +2717,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-25 | 120741-120751 | J5bT (33.95 h, rank 76.9; SST cube confirmed) and T3 60k (~68.7 h, rank 127.6) evaluation submitted: BGS embed 120741, bench 120742, diagnose 120743-120747, bootstrap 120748; Florida embed 120749, probes 120750, G-fair 120751. S3 120587 at 1 d 15.7 h |
 | 2026-12-25 | 120594 / 120595 | J5bT and T3 (j5_A_s1_60k) finished; S3 120587 training (follow-on 120651). Evaluation section added: BGS embed + bench + diagnose (w 10, w 100, nophys w 100, 2018+, MODIS) + bootstrap; Florida embed + probes / robust + G-fair (j5, j5b, J5bT, T3; covers the open j5b G-fair) |
 | 2026-12-21 | 120618 / 120594 | Best vs best: j5b pcs 0 + SST w 100 - Granite pcs 0 + SST w 10 +1.68 [-0.02, +3.27]; 11 x 11 +1.81 [+0.06, +3.42], 10/13 cruises. Queue fixed: J5bT 120594 running (follow-on 120617), T3 resume 120595, S3 120587 PD |
 | 2026-12-21 | 120593 / 120618 | Cruise bootstrap: j5b pcs 0 + SST w 100 - Granite pcs 0 + SST w 100 +2.51 [+0.80, +4.24] (10/13 cruises), - protocol Granite +2.50 [+0.77, +4.24]; at the protocol (32 PCs + SST) +1.18 [-1.98, +3.71]; vs Granite's best probe (w 10) +0.91 [-2.78, +3.92]; j5b - J5 (+ SST) +3.32 [+1.79, +5.43] |
