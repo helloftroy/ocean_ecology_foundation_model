@@ -1013,6 +1013,65 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
+## J5bT and T3 (60k) evaluation, plus G-fair for j5b (2026-12-25) ▶️ to submit
+
+J5bT (j5bt_A_s1, 120594) and T3 (j5_A_s1_60k, 120495 / 120496 / 120595) finished; S3 (120587, follow-on 120651)
+is training. Same tests as j5b, all in one go: Bio-GO-SHIP embed of j5b, J5bT and T3 (J5bT with its SST,
+without it = nophys, and MODIS-only), then the full bench + diagnose (all tiles), the SST-penalty variants
+(w 10, w 100; J5bT nophys w 100), 2018+ and MODIS-only, then the cruise bootstrap. Florida: embed J5, j5b,
+J5bT, T3 (visible, drop, nophys), probes / robust with J5bT@nophys and physics/all concats, and G-fair (the
+Granite protocol) for all four, which also covers the j5b G-fair still open. The embed picks up J5bT's
+recorded SST cube (train_config stage2.physics_path) and stops if it is missing.
+
+```bash
+git pull
+A=191001-366746; B="--account=$A --gres=none"
+python -c "import json; c=json.load(open('data/runs/j5bt_A_s1/train_config.json'))['stage2']; print(c.get('physics'), c.get('n_physics_vars'), c.get('physics_path'))"
+# Bio-GO-SHIP: embed (1g), then scoring (CPU)
+e=$(sbatch --parsable --account=$A --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="j5b_A_s1 j5bt_A_s1 j5_A_s1_60k",TAG=j5bt,EXTRA="--batch 4 --pool-radii 1 5 --paces visible nophys modis" cluster/biogoship_embed.sbatch)
+d0=$(sbatch --parsable $B --dependency=afterok:$e --export=ALL,TAG=j5bt,STEPS="paired split extended report diagnose" cluster/biogoship_bench.sbatch)
+ids=$d0
+for X in "--windows causal --diag-sst-weight 10" "--windows causal --diag-sst-weight 100" \
+         "--windows causal --diag-sst-weight 100 --diag-pace nophys" "--diag-years 2018 -" "--diag-pace modis"; do
+  ids="$ids:$(sbatch --parsable $B --dependency=afterok:$e --export=ALL,TAG=j5bt,STEPS="diagnose",EXTRA="$X" cluster/biogoship_bench.sbatch)"
+done
+P=""
+for p in "j5bt_A_s1_e1_pcs0+SSTw100_causal_w100~j5b_A_s1_e1_pcs0+SSTw100_causal_w100" \
+         "j5bt_A_s1_e1_pcs0+SSTw100_causal_w100~granite_pcs0+SSTw10_causal_w10" \
+         "j5bt_A_s1_e1r5_pcs0+SSTw100_causal_w100~granite_pcs0+SSTw10_causal_w10" \
+         "j5bt_A_s1_e1_pcs0+SSTw100_causal_nophys_w100~j5b_A_s1_e1_pcs0+SSTw100_causal_w100" \
+         "j5bt_A_s1_e1+SST_causal~j5b_A_s1_e1+SST_causal" "j5bt_A_s1_e1+SST_causal~granite+SST_causal" \
+         "j5bt_A_s1_e1_pcs0_causal~j5b_A_s1_e1_pcs0_causal" \
+         "j5_A_s1_60k_e1_pcs0+SSTw100_causal_w100~j5_A_s1_e1_pcs0+SSTw100_causal_w100" \
+         "j5_A_s1_60k_e1+SST_causal~j5_A_s1_e1+SST_causal"; do P="$P --pair $p"; done
+sbatch $B --partition=gpu-a100-mig7 --cpus-per-task=2 --mem=32G --time=48:00:00 --dependency=afterok:$ids \
+  --job-name=oefm_bgs_boot --output=logs/%x_%j.out \
+  --wrap "source cluster/env.sh && python scripts/bgs_boot.py $P --out data_biogoship/reports/bgs_boot_j5bt.csv"
+# Florida: embed (1g), then probes / robust (CPU) and G-fair (CPU)
+f=$(sbatch --parsable --account=$A --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="j5_A_s1 j5b_A_s1 j5bt_A_s1 j5_A_s1_60k",TAG=stage2_j5bt,EXTRA="--batch 4 --windows causal retro retro1 retro3 seasonal --pace visible drop nophys --steps embed" cluster/evaluate.sbatch)
+sbatch --account=$A --partition=gpu-a100-mig7 --gres=none --dependency=afterok:$f \
+  --export=ALL,RUNS="j5_A_s1 j5b_A_s1 j5bt_A_s1 j5_A_s1_60k",TAG=stage2_j5bt,EXTRA="--windows causal retro retro1 retro3 seasonal --steps probes robust --robust rotate bootstrap spatial --with-paces nophys --extra-features data/eval_external/physics_v3.npz --concat j5_A_s1/e1+physics/all j5b_A_s1/e1+physics/all j5bt_A_s1/e1+physics/all j5_A_s1_60k/e1+physics/all" cluster/evaluate.sbatch
+sbatch --account=$A --dependency=afterok:$f \
+  --export=ALL,EMB=stage2_j5bt,SUFFIX=_tc,EXTRA="--sets j5_A_s1/e1 j5b_A_s1/e1 j5bt_A_s1/e1 j5bt_A_s1/e1:nophys j5_A_s1_60k/e1 --extras temperature --pairs j5bt_A_s1/e1@causal~j5b_A_s1/e1@causal j5b_A_s1/e1@causal~j5_A_s1/e1@causal j5_A_s1_60k/e1@causal~j5_A_s1/e1@causal j5bt_A_s1/e1:nophys@causal~j5b_A_s1/e1@causal" cluster/granite_fair.sbatch
+echo "BGS embed $e  bench $d0  Florida embed $f"
+squeue -u $USER
+```
+Paste back: the printed physics line (expect `True 2 .../j5t_florida_biogoship_sst/physics_daily.zarr`), the job ids,
+and `tail -30` of the J5bT and T3 training logs (120594, 120595: last losses, effective rank, hours). When the
+jobs finish, bring back one archive:
+```bash
+B=data_biogoship/processed/regional/eval/benchmark_export
+tar czf bring_back_j5bt.tgz logs/oefm_bgs_bench_<ids>.out logs/oefm_bgs_embed_<e>.out logs/oefm_eval_<ids>.out \
+  logs/oefm_bgs_boot_<id>.out logs/oefm_granite_fair_<id>.out logs/oefm_train_120594.out logs/oefm_train_120595.out \
+  data_biogoship/runs/eval_j5bt/biogoship_*.csv data_biogoship/runs/eval_j5bt/qc_*.npz data_biogoship/reports/bgs_boot*.csv \
+  data/runs/eval_stage2_j5bt/*.csv data/runs/granite_fair_stage2_j5bt_tc/*.csv \
+  data/runs/j5bt_A_s1/train_config.json data/runs/j5_A_s1_60k/train_config.json \
+  $B/eval_*/per_cruise.csv $B/eval_*/partition.csv
+```
+(Use the real job ids; `ls logs/*<id>*` shows the exact log names.)
+
 ## Fix the training queue deadlock; bootstrap j5b's best vs Granite's best (2026-12-21) ✅ bootstrap 120618
 
 After T3's job 120496 ended at its 48 h limit (saved at step 40,164), J5bT 120594, resumed T3 120595 and S3 120587
@@ -2658,6 +2717,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-25 | 120594 / 120595 | J5bT and T3 (j5_A_s1_60k) finished; S3 120587 training (follow-on 120651). Evaluation section added: BGS embed + bench + diagnose (w 10, w 100, nophys w 100, 2018+, MODIS) + bootstrap; Florida embed + probes / robust + G-fair (j5, j5b, J5bT, T3; covers the open j5b G-fair) |
 | 2026-12-21 | 120618 / 120594 | Best vs best: j5b pcs 0 + SST w 100 - Granite pcs 0 + SST w 10 +1.68 [-0.02, +3.27]; 11 x 11 +1.81 [+0.06, +3.42], 10/13 cruises. Queue fixed: J5bT 120594 running (follow-on 120617), T3 resume 120595, S3 120587 PD |
 | 2026-12-21 | 120593 / 120618 | Cruise bootstrap: j5b pcs 0 + SST w 100 - Granite pcs 0 + SST w 100 +2.51 [+0.80, +4.24] (10/13 cruises), - protocol Granite +2.50 [+0.77, +4.24]; at the protocol (32 PCs + SST) +1.18 [-1.98, +3.71]; vs Granite's best probe (w 10) +0.91 [-2.78, +3.92]; j5b - J5 (+ SST) +3.32 [+1.79, +5.43] |
 | 2026-12-21 | 120496 / 120591-120595 | T3 120496 hit 48 h (saved step 40,164; you let it finish). J5bT / T3 resume / S3 all PD: singleton loop (S3 submitted before J5bT); fix = plain afterany chain. j5b w 100 pcs 0 + SST 16.49 / C 46.16 (11 x 11 16.62), w 10 15.72 / 48.14 vs Granite best 14.81; bootstrap 120593 (J5T nophys best - Granite best -0.90 [-2.55, +0.98]); extra bootstrap for j5b best vs Granite best |
