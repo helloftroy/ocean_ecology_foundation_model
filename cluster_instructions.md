@@ -1013,7 +1013,7 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## S3 (J5T with physics dropout 0.6) evaluation; check the J5bT bootstrap (2026-12-26) ▶️ to run
+## S3 (J5T with physics dropout 0.6) evaluation; check the J5bT bootstrap (2026-12-26) ▶️ submitted: BGS embed 120763, scoring 120764-120769, bootstrap 120770; Florida embed 120771, probes / robust 120772, G-fair 120773 (120748 was pending, no resubmit)
 
 S3 (j5t_pd6_A_s1, 120587) finished. Question: with SST dropped 60% of the time in training, does the embedding
 keep J5T's Florida gain, stay good without SST (nophys), and stop breaking at the protocol's 32 PCs + SST on
@@ -2790,6 +2790,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-26 | 120763-120773 | S3 (43.36 h, rank 106.5 vs J5T 97.9; physics True 2 dropout 0.6) evaluation submitted: BGS embed 120763, scoring 120764-120769, bootstrap 120770; Florida embed 120771, probes 120772, G-fair 120773. J5bT bootstrap 120748 was pending, not dropped |
 | 2026-12-26 | 120587 | S3 (j5t_pd6_A_s1) finished, follow-on 120651 cancelled; evaluation section added (BGS TAG s3, Florida stage2_s3 with J5T, G-fair, bootstrap vs J5T / j5b / Granite). J5bT eval: 120741/43-46/49 done, 120742/47/50/51 running; bootstrap 120748 left the queue early: sacct check + resubmit afterany |
 | 2026-12-25 | 120741-120751 | J5bT (33.95 h, rank 76.9; SST cube confirmed) and T3 60k (~68.7 h, rank 127.6) evaluation submitted: BGS embed 120741, bench 120742, diagnose 120743-120747, bootstrap 120748; Florida embed 120749, probes 120750, G-fair 120751. S3 120587 at 1 d 15.7 h |
 | 2026-12-25 | 120594 / 120595 | J5bT and T3 (j5_A_s1_60k) finished; S3 120587 training (follow-on 120651). Evaluation section added: BGS embed + bench + diagnose (w 10, w 100, nophys w 100, 2018+, MODIS) + bootstrap; Florida embed + probes / robust + G-fair (j5, j5b, J5bT, T3; covers the open j5b G-fair) |
