@@ -44,6 +44,13 @@ oefm/model/data.py. Token width D (512), predictor width Dp (384).
   E1 weighting, with gradients) predicts the PISCES PO4 / NO3 targets of that coarse cell;
   loss = reconstruction + w_nut x nutrient MSE, w_nut = nominal weight x (reconstruction / nutrient
   loss over the first calibration steps, during which w_nut = 0). Nutrients are never inputs.
+  phys_recon (2026-12-28, Granite-style SST): physics variables (default sst) also become a masked,
+  reconstructed channel: hidden coarse cells (or the whole sequence when the input is dropped, or always
+  with physics_input = false) are predicted by a LINEAR head on coarse-pooled E1, like the nutrients;
+  loss = reconstruction + w_phys x MSE, w_phys calibrated the same way (stage2.phys_recon_weight, default 0.3).
+- balance 'modality_domain': the reconstruction errors are averaged per (family, training domain) and
+  then combined with the family weights, so a high-variance domain (coastal Florida, input SD ~1.2-1.9
+  vs ~0.3-0.5 in the open-ocean corridors) cannot dominate the gradient through its larger errors.
 """
 
 from __future__ import annotations
@@ -310,6 +317,11 @@ class Model(nn.Module):
             self.fusion = nn.ModuleList([CrossBlock(d, m["heads"], m["mlp_ratio"]) for _ in range(int(s2.get("fusion_depth", 2)))])
         if self.use_nutrients:
             self.nut_head = nn.Linear(d, int(s2.get("n_nutrients", 2)))      # linear: the information must live in E1
+        self.use_phys_recon = bool(s2.get("phys_recon"))
+        if self.use_phys_recon:
+            if not self.use_physics:
+                raise ValueError("stage2.phys_recon needs stage2.physics=true")
+            self.phys_head = nn.Linear(d, len(s2.get("phys_recon_vars", [0])))  # linear, as the nutrient head
 
     # ----------------------------------------------------------------- pieces
     def _dt(self, dt):
@@ -384,6 +396,19 @@ class Model(nn.Module):
             return pred.sum() * 0
         return ((pred - nut["values"].float()) ** 2)[m].mean()
 
+    def phys_recon_loss(self, batch, z, gmask):
+        """Stage 2 phys_recon: MSE of the linear head on coarse-pooled E1 against the hidden cells'
+        anchor-day physics (z-scored, e.g. SST)."""
+        pt = batch.get("phys_tgt")
+        if pt is None:
+            return None
+        e, ok = self.coarse_e1(z, gmask, int(round(math.sqrt(pt["values"].shape[-1]))))
+        pred = self.phys_head(e).transpose(1, 2)                                       # [B, Vr, KK]
+        m = pt["mask"] & ok[:, None, :]
+        if not m.any():
+            return pred.sum() * 0
+        return ((pred.float() - pt["values"].float()) ** 2)[m].mean()
+
     def encode_targets(self, batch: dict):
         """Spatial-stage outputs of hidden observations, each encoded alone with all valid cells."""
         outs = []
@@ -456,14 +481,14 @@ class Model(nn.Module):
         for k, e in per.items():
             if e.numel() == 0:
                 continue
-            w = float((weights or {}).get(k, 1.0))
+            w = float((weights or {}).get(k.split("|")[0], 1.0))   # 'modality_domain' keys: FAMILY|domain
             num = num + w * e.mean()
             den += w
         return num / max(den, 1e-12), logs
 
     def forward(self, batch: dict, sigreg=None, lam: float = 0.05, mu: float = 0.1,
                 sigreg_tokens: int = 8192, balance: str = "modality", weights: dict | None = None,
-                nu: float = 0.1, kappa: float = 0.1, nut_w: float = 0.0) -> dict:
+                nu: float = 0.1, kappa: float = 0.1, nut_w: float = 0.0, phys_w: float = 0.0) -> dict:
         z, gmask, dts = self.encode_context(batch)
         out: dict = {}
         if self.arm in JEPA_ARMS:
@@ -516,8 +541,13 @@ class Model(nn.Module):
             if self.use_nutrients:
                 l_nut = self.nutrient_loss(batch, z, gmask)
                 if l_nut is not None:
-                    out["loss"] = l_rec + nut_w * l_nut
+                    out["loss"] = out["loss"] + nut_w * l_nut
                     out["nut"] = l_nut.detach()
+            if self.use_phys_recon:
+                l_ph = self.phys_recon_loss(batch, z, gmask)
+                if l_ph is not None:
+                    out["loss"] = out["loss"] + phys_w * l_ph
+                    out["phys_rec"] = l_ph.detach()
         out["z"], out["gmask"] = z, gmask
         return out
 
@@ -547,7 +577,16 @@ class Model(nn.Module):
                 tv = vals.reshape(vals.shape[0], vals.shape[1], 1024).transpose(1, 2)
                 tm = bm.reshape(bm.shape[0], bm.shape[1], 1024).transpose(1, 2)
             m = tm & cells.reshape(cells.shape + (1,) * (tm.ndim - 2))
-            e = ((pred.float() - torch.nan_to_num(tv)) ** 2)[m]
+            se = (pred.float() - torch.nan_to_num(tv)) ** 2
+            if balance == "modality_domain" and batch.get("domains"):
+                dom = [batch["domains"][int(i)] for i in g["seq"][sel].tolist()]
+                for dk in sorted(set(dom)):
+                    rows = torch.tensor([x == dk for x in dom], device=se.device)
+                    e = se[rows][m[rows]]
+                    per.setdefault(f"{g['family']}|{dk or '-'}", []).append(e)
+                    n += e.numel()
+                continue
+            e = se[m]
             per.setdefault(g["family"], []).append(e)
             n += e.numel()
         if per:

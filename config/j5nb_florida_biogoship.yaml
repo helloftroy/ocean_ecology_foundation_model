@@ -1,0 +1,9 @@
+# N (2026-12-28): J5 (Florida + Bio-GO-SHIP corridors, share 0.5, arm A, no SST) with normalisation statistics
+# balanced across water types: equal observations per (training domain, product) instead of per product
+# (J5's statistics come from all training observations, ~85 % of them corridor observations). Tests whether
+# the input statistics are why any Florida data costs Bio-GO-SHIP. Build the statistics first:
+#   OEFM_CONFIG=config/j5nb_florida_biogoship.yaml python -m oefm normstats
+extends: j5_florida_biogoship.yaml
+processing:
+  stats_dir: data/processed/global/tiles/v3/train_stats/j5_domain_balanced
+  normstats_balance: domain

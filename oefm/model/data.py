@@ -19,6 +19,17 @@ x 4 x 4 coarse cells, transformed and z-scored with the cube's training statisti
 an INPUT, dropped for a whole sequence with probability `physics_dropout` (modality dropout, so the
 encoder also works without physics); `nutrients` adds the PISCES PO4 / NO3 targets per coarse cell
 (normalised log, coarse coverage >= 0.5) for the auxiliary nutrient head. Nutrients are never inputs.
+
+`phys_recon` (2026-12-28, Granite-style SST): physics variables `phys_recon_vars` (default [0] = sst) also
+become a masked, reconstructed channel. Per sequence the target is each coarse cell's anchor-day value
+(z-scored like the input). When the physics input is present, a random share U(phys_mask_lo, phys_mask_hi)
+of the coarse cells is hidden (every variable, every day of those cells, so nothing leaks) and only those
+cells are targets; when the input is dropped for the whole sequence (physics_dropout), or never given
+(`physics_input: false`, the SST-as-target-only arm), every cell is a target. The model predicts the
+targets from E1 pooled per coarse cell (linear head, net.Model.phys_recon_loss).
+
+`balance: modality_domain` (loss config): each sequence carries its training domain (Florida / corridors)
+so the reconstruction loss is averaged per (sensor family, domain) before the weighted mean.
 """
 
 from __future__ import annotations
@@ -161,6 +172,13 @@ class TrainData(torch.utils.data.Dataset):
         s2 = tcfg.get("stage2") or {}
         self.physics, self.nutrients = bool(s2.get("physics")), bool(s2.get("nutrients"))
         self.physics_dropout = float(s2.get("physics_dropout", 0.3))
+        self.phys_recon = bool(s2.get("phys_recon"))
+        self.phys_input = bool(s2.get("physics_input", True))
+        self.phys_recon_vars = [int(v) for v in s2.get("phys_recon_vars", [0])]
+        self.phys_mask = (float(s2.get("phys_mask_lo", 0.25)), float(s2.get("phys_mask_hi", 1.0)))
+        if self.phys_recon and not self.physics:
+            raise ValueError("stage2.phys_recon needs stage2.physics=true (the cube supplies the targets); "
+                             "use stage2.physics_input=false for SST as a target only")
         self.seq = TileSequences(cfg, split=split, mode=d["mode"], length=d["length"], sensors=d.get("sensors"),
                                  selection="random" if split == "train" else "recent", include_300m=True,
                                  physics=self.physics, targets=self.nutrients, seed=seed)
@@ -254,6 +272,26 @@ class TrainData(torch.utils.data.Dataset):
         m = bm.reshape(len(wl), -1).T & hv.all(0)[:, None]
         return {"pace_resid": (p - recon).T.astype(np.float16), "pace_resid_mask": m.T}
 
+    def _phys_recon(self, ph: dict | None, rng) -> dict:
+        """Physics input with hidden coarse cells + the anchor-day targets of the hidden cells."""
+        it = physics_item(ph)
+        if it is None:
+            return {}
+        v = it["values"].astype(np.float32)[self.phys_recon_vars, :, -1]               # [Vr, KK] anchor day
+        m = it["mask"][self.phys_recon_vars, :, -1]
+        kk = v.shape[1]
+        out = {}
+        if self.phys_input and rng.random() >= self.physics_dropout:
+            hide = rng.random(kk) < rng.uniform(*self.phys_mask)
+            if not hide.any():
+                hide[int(rng.integers(kk))] = True
+            it["values"][:, hide, :] = 0
+            it["mask"][:, hide, :] = False
+            out["physics"] = it
+            m = m & hide[None, :]
+        out["phys_tgt"] = {"values": np.where(m, v, 0.0).astype(np.float32), "mask": m}
+        return out
+
     def __getitem__(self, k: int) -> dict[str, Any]:
         rng = np.random.default_rng((self.seed, k, int(self.rng.integers(1 << 31))))
         s = self.seq[int(k)]
@@ -282,7 +320,11 @@ class TrainData(torch.utils.data.Dataset):
                 keep[rng.integers(len(keep))] = True
                 o["band_mask_ctx"] = o["band_mask"] & keep[:, None, None]
         item = {"obs": obs, "mode": mode, "tile_id": s["tile_id"]}
-        if self.physics and rng.random() >= self.physics_dropout:
+        if "domain" in self.seq.obs.columns:
+            item["domain"] = str(self.seq.obs.at[int(self.seq.anchors[int(k)]), "domain"])
+        if self.phys_recon:
+            item.update(self._phys_recon(s.get("physics"), rng))
+        elif self.physics and rng.random() >= self.physics_dropout:
             item["physics"] = physics_item(s.get("physics"))
         if self.nutrients:
             item["nutrients"] = nutrient_item(s.get("targets"))
@@ -323,7 +365,8 @@ def collate(items: list[dict]) -> dict:
             gg["pace_resid"] = torch.from_numpy(np.stack([o["pace_resid"] for o in os_]))
             gg["pace_resid_mask"] = torch.from_numpy(np.stack([o["pace_resid_mask"] for o in os_]))
         out.append(gg)
-    res = {"B": B, "T": T, "groups": out, "modes": [it["mode"] for it in items]}
+    res = {"B": B, "T": T, "groups": out, "modes": [it["mode"] for it in items],
+           "domains": [it.get("domain", "") for it in items]}
     ph = [it.get("physics") for it in items]
     if any(p is not None for p in ph):
         ref = next(p for p in ph if p is not None)
@@ -334,6 +377,11 @@ def collate(items: list[dict]) -> dict:
         ref = next(n for n in nu if n is not None)
         z = {k: np.zeros_like(v) for k, v in ref.items()}
         res["nut"] = {k: torch.from_numpy(np.stack([(n or z)[k] for n in nu])) for k in ref}
+    pt = [it.get("phys_tgt") for it in items]
+    if any(p is not None for p in pt):
+        ref = next(p for p in pt if p is not None)
+        z = {k: np.zeros_like(v) for k, v in ref.items()}
+        res["phys_tgt"] = {k: torch.from_numpy(np.stack([(p or z)[k] for p in pt])) for k in ref}
     return res
 
 
@@ -342,7 +390,7 @@ def to_device(batch: dict, device) -> dict:
     for g in batch["groups"]:
         gs.append({k: (v.to(device, non_blocking=True) if torch.is_tensor(v) else v) for k, v in g.items()})
     out = {**batch, "groups": gs, "device": device, "dtype": torch.float32}
-    for key in ("phys", "nut"):
+    for key in ("phys", "nut", "phys_tgt"):
         if key in batch:
             out[key] = {k: v.to(device, non_blocking=True) for k, v in batch[key].items()}
     return out

@@ -1013,6 +1013,64 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
+## Week plan: R (Granite-style SST on j5b), L (per-domain loss balance), N (balanced statistics), T (SST as target only) (2026-12-28) ▶️ to run
+
+Order (one full-GPU run at a time, ~34-45 h each; reorder with `scontrol update job <id> Dependency=afterany:<id>`
+as results come in, never `singleton`):
+1. **R = j5br_A_s1**: j5b + MUR SST as a masked, reconstructed channel (stage2.phys_recon). Per sequence a random
+   25-100 % of the 4 x 4 coarse cells lose their SST input (all days) and a linear head on E1 must predict their
+   anchor-day SST; in 50 % of sequences the SST input is dropped and every cell is predicted from the optics alone.
+   Loss = reconstruction + 0.3 x calibrated SST MSE. Question: does Granite-style SST beat j5b and J5bT?
+2. **L = j5l_A_s1**: J5's data and 50/50 mix, no SST, reconstruction loss averaged per (sensor, domain)
+   (loss.balance=modality_domain) instead of per sensor. Question: is Florida's larger error (inputs spread 3-6x
+   wider than the corridors in normalised units) what costs Bio-GO-SHIP? The logs then show recon per domain.
+3. **N = j5nb_A_s1**: J5 with statistics fitted on equal observations per (domain, product)
+   (config/j5nb_florida_biogoship.yaml; J5's own statistics are ~85 % corridor observations, so "balanced" moves
+   them toward Florida: if Bio-GO-SHIP drops, statistics matter).
+4. **T = j5btg_A_s1**: j5b with SST as a target only (stage2.physics_input=false): never an input, always predicted.
+Later: R on whichever of L / N works.
+
+CPU first (today, in parallel with the loader profiles): (A1) the loss audit, the cheapest test of L's reasoning:
+per (sensor, domain) reconstruction error and variance of trained runs on the same masked sequences, and
+Florida's share of the summed squared error at 50/50 and at j5n's 14.5 %; (S1) N's statistics; (S2) a CPU
+smoke test of R, T, L and N (3 training steps each, batch 2); the GPU queue waits for it (afterok).
+
+```bash
+git pull
+A=191001-366746; G=/scratch/ptolemy/users/hmp278/envs/oefm_gpu
+PHYS=$PWD/data/processed/global/tiles/v3/physics/j5t_florida_biogoship_sst/physics_daily.zarr
+C="--account=$A --partition=gpu-a100-mig7 --gres=none --time=48:00:00 --output=logs/%x_%j.out"
+# A1. loss audit (CPU, ~1-2 h)
+a1=$(sbatch --parsable $C --cpus-per-task=32 --mem=128G --job-name=oefm_loss_dom --wrap "export OEFM_ENV=$G OEFM_CONFIG=config/j5t_florida_biogoship_sst.yaml; source cluster/env.sh; \
+  python scripts/loss_by_domain.py --runs j5_A_s1 j5n_A_s1 j5b_A_s1 j5t_A_s1 j5bt_A_s1 j5t_pd6_A_s1 j5_A_s1_60k --batches 20 --batch 8 --threads 32")
+# S1. N's statistics (CPU, minutes)
+s1=$(sbatch --parsable $C --cpus-per-task=8 --mem=32G --job-name=oefm_normstats --wrap "export OEFM_CONFIG=config/j5nb_florida_biogoship.yaml; source cluster/env.sh; python -m oefm normstats")
+# S2. smoke tests (CPU): 3 steps each, batch 2, SST weight calibrated after 2 steps
+SM="python -m oefm.model.train --arm A --benchmark 3 --override data.tile_store=v3 optim.per_gpu_batch=2 optim.effective_batch=2 data.num_workers=2"
+s2=$(sbatch --parsable $C --cpus-per-task=16 --mem=96G --job-name=oefm_smoke --dependency=afterok:$s1 --wrap "export OEFM_ENV=$G; source cluster/env.sh; set -e; \
+  OEFM_CONFIG=config/j5b_biogoship_only.yaml OEFM_PHYSICS_PATH=$PHYS $SM stage2.physics=true stage2.phys_recon=true stage2.physics_dropout=0.5 stage2.phys_recon_calib_steps=2 --name smoke_r; \
+  OEFM_CONFIG=config/j5b_biogoship_only.yaml OEFM_PHYSICS_PATH=$PHYS $SM stage2.physics=true stage2.phys_recon=true stage2.physics_input=false stage2.phys_recon_calib_steps=2 --name smoke_t; \
+  OEFM_CONFIG=config/j5_florida_biogoship.yaml $SM loss.balance=modality_domain --name smoke_l; \
+  OEFM_CONFIG=config/j5nb_florida_biogoship.yaml $SM --name smoke_n; echo SMOKE OK")
+# GPU queue (full GPU, one at a time): R -> L -> N -> T
+r=$(sbatch --parsable --account=$A --dependency=afterok:$s2 \
+  --export=ALL,OEFM_CONFIG=config/j5b_biogoship_only.yaml,OEFM_PHYSICS_PATH=$PHYS,ARM=A,NAME=j5br_A_s1,OVERRIDES="data.tile_store=v3 stage2.physics=true stage2.phys_recon=true stage2.physics_dropout=0.5",CHAIN=1 cluster/train.sbatch)
+l=$(sbatch --parsable --account=$A --dependency=afterany:$r \
+  --export=ALL,OEFM_CONFIG=config/j5_florida_biogoship.yaml,ARM=A,NAME=j5l_A_s1,OVERRIDES="data.tile_store=v3 loss.balance=modality_domain",CHAIN=1 cluster/train.sbatch)
+n=$(sbatch --parsable --account=$A --dependency=afterany:$l \
+  --export=ALL,OEFM_CONFIG=config/j5nb_florida_biogoship.yaml,ARM=A,NAME=j5nb_A_s1,OVERRIDES="data.tile_store=v3",CHAIN=1 cluster/train.sbatch)
+t=$(sbatch --parsable --account=$A --dependency=afterany:$n \
+  --export=ALL,OEFM_CONFIG=config/j5b_biogoship_only.yaml,OEFM_PHYSICS_PATH=$PHYS,ARM=A,NAME=j5btg_A_s1,OVERRIDES="data.tile_store=v3 stage2.physics=true stage2.phys_recon=true stage2.physics_input=false",CHAIN=1 cluster/train.sbatch)
+echo "A1 $a1  S1 $s1  S2 $s2  |  R $r  L $l  N $n  T $t"
+squeue -u $USER
+```
+Paste back: the echo line and squeue; when they finish, the A1 log (`logs/oefm_loss_dom_<id>.out`; the table and the
+"Florida share" lines at the end), `tail -5` of the S1 log and the S2 log. If S2 fails, R..T stay PD
+(DependencyNeverSatisfied): paste the error, I fix, you `scancel` and resubmit those four. Check in R's log after
+~15 min: the line "physics reconstruction weight calibrated over ... micro-batches" (at step 200) and
+`phys_rec` / `phys_w` in the step records. Note: if a run hits 48 h its follow-on and the next run both
+become eligible; if that happens, tell me and we hold the next one.
+
 ## CPU week, step 1: normalisation check (D4 with j5b's statistics) and loader profile (2026-12-28) ▶️ to run
 
 J6 is on hold. Two CPU checks first.
@@ -2863,6 +2921,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-28 | (to run) | Week plan built: stage2.phys_recon (SST masked + reconstructed; physics_input=false = target only), loss.balance=modality_domain, normstats domain balance (config j5nb), scripts/loss_by_domain.py, tests/test_phys_recon.py (4 tests pass, existing stage-2 tests pass). Queue: A1 loss audit, S1 N statistics, S2 smoke -> R j5br -> L j5l -> N j5nb -> T j5btg |
 | 2026-12-28 | (to run) | J6 on hold. CPU step 1: N1 = D4 rerun with j5b statistics (input_zscores.py now also prints spread ratios and the statistics; j5n shares j5 statistics) and L1 = scripts/loader_profile.py (new) for S3 / J5bT / T3 configs in a chain |
 | 2026-12-28 | 120741-120773 | Analysed. Bio-GO-SHIP best probe (all KOs): j5b 16.49, J5bT 15.10, Granite 14.81, T3 14.52, J5 13.67, J5T 13.10, S3 12.88. J5bT - j5b -1.39 [-2.10, -0.63]; J5bT - Granite +0.29 [-1.03, +1.50]; T3 - J5 +0.85 [-0.05, +2.19]; S3 - J5T protocol +1.64 (C 37.52 vs 25.87), best -0.22. Florida eDNA: J5bT - j5b +0.020 to +0.029, J5bT - J5 -0.012 to +0.008, T3 - J5 +0.005 to +0.017, S3 - J5T +0.003 to +0.011, S3 - J5 +0.016 to +0.029 (S3 best in Florida). j5b extended retro 4.29 reproduced. Next training run: your call |
 | 2026-12-28 | 120741-120773 | All J5bT / T3 and S3 evaluation jobs done; bring-back section with both archives (bring_back_j5bt.tgz, bring_back_s3.tgz) and real job ids |

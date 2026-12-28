@@ -89,15 +89,27 @@ def build(cfg: Config, n_obs: int = 3000, n_pace_obs: int = 600, log=print) -> P
         if len(ds.obs) == 0:
             log(f"normstats: no training observations for {view}; skipped")
             continue
-        # balance products: equal number of observations per product present
+        # balance products: equal number of observations per product present; with
+        # processing.normstats_balance = domain (2026-12-28), equal per (training domain, product), so
+        # clear open-ocean and coastal water weigh the same whatever their observation counts
         present = ds.obs["product"].unique()
-        per_prod = max(1, n_obs // len(present))
+        by_dom = (str((cfg.raw.get("processing") or {}).get("normstats_balance", "")) == "domain"
+                  and "domain" in ds.obs.columns)
+        doms = sorted(set(ds.obs["domain"])) if by_dom else [None]
+        per_prod = max(1, n_obs // (len(present) * len(doms)))
         rows = []
-        for p in present:
-            sub = np.where(ds.obs["product"].to_numpy() == p)[0]
-            take = rng.choice(sub, min(per_prod, sub.size), replace=False)
-            for i in take:
-                rows.append(ds._read_obs(int(i), float(ds._times[i])))
+        prod = ds.obs["product"].to_numpy()
+        dom_a = ds.obs["domain"].to_numpy() if by_dom else None
+        for dk in doms:
+            for p in present:
+                sub = np.where((prod == p) & ((dom_a == dk) if by_dom else True))[0]
+                if not sub.size:
+                    continue
+                take = rng.choice(sub, min(per_prod, sub.size), replace=False)
+                for i in take:
+                    rows.append(ds._read_obs(int(i), float(ds._times[i])))
+        if by_dom:
+            log(f"normstats {view}: balanced over domains {doms}, {per_prod} observations per (domain, product)")
         # per band (wavelength rounded to 0.1 nm) noise scale from neighbour differences
         diffs: dict[float, list] = {}
         vals: dict[float, list] = {}

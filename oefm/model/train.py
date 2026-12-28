@@ -143,6 +143,11 @@ def main(argv=None) -> None:
     nut_calib = int(s2.get("nut_calib_steps", 200))
     nut_scale = None
     nut_sums = torch.zeros(3, device=device, dtype=torch.float64)    # recon, nutrient, count
+    # stage 2 phys_recon (Granite-style SST): the same calibration for the physics reconstruction weight
+    ph_nominal = float(s2.get("phys_recon_weight", 0.3))
+    ph_calib = int(s2.get("phys_recon_calib_steps", 200))
+    ph_scale = None
+    ph_sums = torch.zeros(3, device=device, dtype=torch.float64)
     ck = run_dir / "checkpoint.pt"
     if ck.exists() and not args.benchmark:
         st = torch.load(ck, map_location=device, weights_only=False)
@@ -151,6 +156,7 @@ def main(argv=None) -> None:
         sig.load_state_dict(st["sigreg"])
         step = st["step"]
         nut_scale = st.get("nut_scale")
+        ph_scale = st.get("ph_scale")
         if main_proc:
             print(f"resumed from step {step}", flush=True)
 
@@ -158,7 +164,7 @@ def main(argv=None) -> None:
         if not main_proc or args.benchmark:
             return
         st = {"model": core.state_dict(), "opt": opt.state_dict(), "sigreg": sig.state_dict(), "step": step,
-              "config": tcfg, "nut_scale": nut_scale, "saved": datetime.now(timezone.utc).isoformat()}
+              "config": tcfg, "nut_scale": nut_scale, "ph_scale": ph_scale, "saved": datetime.now(timezone.utc).isoformat()}
         tmp = ck.with_suffix(".tmp")
         torch.save(st, tmp)
         tmp.replace(ck)
@@ -195,6 +201,7 @@ def main(argv=None) -> None:
         opt.zero_grad(set_to_none=True)
         agg: dict[str, float] = {}
         nut_w = 0.0 if nut_scale is None else nut_nominal * nut_scale
+        ph_w = 0.0 if ph_scale is None else ph_nominal * ph_scale
         for micro in range(accum):
             t0 = time.time()
             batch = to_device(next(it), device)
@@ -202,7 +209,7 @@ def main(argv=None) -> None:
             ctx = model.no_sync() if (ddp and micro < accum - 1) else contextlib.nullcontext()
             with ctx, torch.autocast(**amp):
                 out = model(batch, sigreg=sig, lam=lam, mu=mu, nu=nu, kappa=kappa, sigreg_tokens=sig_tokens,
-                            balance=tcfg["loss"]["balance"], weights=tcfg["loss"]["modality_weights"], nut_w=nut_w)
+                            balance=tcfg["loss"]["balance"], weights=tcfg["loss"]["modality_weights"], nut_w=nut_w, phys_w=ph_w)
                 loss = out["loss"] / accum
             loss.backward()
             if device.type == "cuda":
@@ -213,7 +220,9 @@ def main(argv=None) -> None:
             seqs += batch["B"]
             if nut_scale is None and "nut" in out:
                 nut_sums += torch.tensor([float(out["recon"]), float(out["nut"]), 1.0], device=device, dtype=torch.float64)
-            for k in [k for k in out if k in ("loss", "pred", "sigreg", "recon", "pace_residual", "amp", "nut")
+            if ph_scale is None and "phys_rec" in out:
+                ph_sums += torch.tensor([float(out["recon"]), float(out["phys_rec"]), 1.0], device=device, dtype=torch.float64)
+            for k in [k for k in out if k in ("loss", "pred", "sigreg", "recon", "pace_residual", "amp", "nut", "phys_rec")
                       or k.startswith(("pred_", "recon_", "sigreg_"))]:
                 if torch.is_tensor(out[k]) or isinstance(out[k], float):
                     agg[k] = agg.get(k, 0.0) + float(out[k]) / accum
@@ -229,7 +238,18 @@ def main(argv=None) -> None:
                 print(f"nutrient weight calibrated over {int(c)} micro-batches: reconstruction {r / max(c, 1):.4f}, "
                       f"nutrient {n_ / max(c, 1):.4f} -> scale {nut_scale:.4f}, weight {nut_nominal} x scale = "
                       f"{nut_nominal * nut_scale:.4f}", flush=True)
+        if s2.get("phys_recon") and ph_scale is None and step >= ph_calib:
+            if ddp:
+                dist.all_reduce(ph_sums)
+            r, n_, c = ph_sums.tolist()
+            ph_scale = float(r / max(n_, 1e-12)) if c > 0 else 1.0
+            if main_proc:
+                print(f"physics reconstruction weight calibrated over {int(c)} micro-batches: reconstruction "
+                      f"{r / max(c, 1):.4f}, physics {n_ / max(c, 1):.4f} -> scale {ph_scale:.4f}, weight {ph_nominal} x "
+                      f"scale = {ph_nominal * ph_scale:.4f}", flush=True)
         agg["nut_w"] = nut_w
+        if s2.get("phys_recon"):
+            agg["phys_w"] = ph_w
         if args.benchmark and step == 10:
             bench_start = (time.time(), seqs, wait, comp)
             if device.type == "cuda":
