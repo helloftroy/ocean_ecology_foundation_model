@@ -253,7 +253,47 @@ def v3_index(cfg: Config, tiles=None):
         filt = [("tile_id", "in", list(tiles))] if tiles is not None else None
         frames.append(pd.read_parquet(f, columns=V3_INDEX_COLUMNS, filters=filt))
     df = pd.concat(frames, ignore_index=True).drop_duplicates(["granule_key", "tile_id"])
+    df = phase_membership(df, dict(zip(phases, frames)), domain_phases(cfg))
     return df.rename(columns={"valid_fraction": "any_valid_fraction"}).rename(columns={"clean_fraction": "valid_fraction"})
+
+
+def domain_phases(cfg: Config) -> dict:
+    """training.domain_phases {domain: [phase, ...]} (2026-12-28, J5p): a domain keeps only the observations
+    listed in those phases' indexes. J5 merged pilot_florida_gulf + biogoship_global, so its 'biogoship' domain
+    held 1.73 M Gulf / western-Atlantic pilot observations (47 % of its sampling weight) that j5b never had."""
+    return {str(k): [str(p) for p in v] for k, v in ((cfg.raw.get("training") or {}).get("domain_phases") or {}).items()}
+
+
+def phase_membership(df, frames: dict, dphases: dict):
+    """Columns in_<phase> (observation listed in that phase's index) for the phases domain_phases names."""
+    import pandas as pd
+
+    need = sorted({p for v in dphases.values() for p in v})
+    if not need:
+        return df
+    key = pd.MultiIndex.from_frame(df[["granule_key", "tile_id"]])
+    for p in need:
+        if p not in frames:
+            raise ValueError(f"training.domain_phases names phase {p!r}, not in training.v3_phases {list(frames)}")
+        df[f"in_{p}"] = key.isin(pd.MultiIndex.from_frame(frames[p][["granule_key", "tile_id"]]))
+    return df
+
+
+def filter_domain_phases(df, dphases: dict):
+    """Drop observations of a domain that are not in any of its allowed phases (needs the domain and in_* columns)."""
+    if not dphases or "domain" not in df.columns:
+        return df
+    import numpy as np
+
+    keep = np.ones(len(df), bool)
+    for dom, phs in dphases.items():
+        cols = [f"in_{p}" for p in phs]
+        missing = [c for c in cols if c not in df.columns]
+        if missing:
+            raise ValueError(f"domain_phases for {dom!r}: index lacks {missing} (build the index with v3_index)")
+        m = (df["domain"] == dom).to_numpy()
+        keep &= ~m | df[cols].any(axis=1).to_numpy()
+    return df[keep]
 
 
 def _block_mean(a: np.ndarray, w: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
@@ -360,6 +400,7 @@ class TileSequences:
         self.geo = geo
         if self.store == "v3" and any(r.domain for r in cfg.regions.values()):
             df["domain"] = df["tile_id"].map(tile_domains(cfg)).fillna("")
+            df = filter_domain_phases(df, domain_phases(cfg))
         if split != "all":
             want_g, want_t = {"train": ("train", "train"), "val": ("train", "val"),
                               "test_temporal": ("train", "test"), "test_geo": ("geo_test", "train")}[split]

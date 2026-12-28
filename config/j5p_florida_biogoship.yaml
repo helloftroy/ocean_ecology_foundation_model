@@ -1,0 +1,11 @@
+# J5p (2026-12-28): J5's Florida domain + exactly j5b's corridor observations, 50/50, arm A, no SST, j5b's statistics.
+# The index audit (scripts/index_audit.py, job 120974) found J5's 'biogoship' domain held 1,728,670 observations
+# (33.8 %; 47.2 % of its sampling weight) from the pilot_florida_gulf index on 904 Gulf / western-Atlantic tiles that
+# j5b never had. J5p differs from j5b only by the Florida data (and from J5 only by the corridor sample): the clean
+# test of whether Florida itself costs Bio-GO-SHIP.
+extends: j5_florida_biogoship.yaml
+processing:
+  stats_dir: data/processed/global/tiles/v3/train_stats/j5_biogoship_only
+training:
+  domain_phases:
+    biogoship: [biogoship_global]

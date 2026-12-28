@@ -1013,7 +1013,45 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## Loader, step 3: is the cap CPU or file system? Same test with 96 CPUs (2026-12-28) ▶️ to run
+## J5p replaces L and N: Florida + exactly j5b's corridor observations (2026-12-28) ▶️ to submit
+
+The index audit (120974) found that J5's corridor domain is not j5b's: 1,728,670 of its 5,110,964 observations
+(33.8 %) come from the pilot_florida_gulf index on 904 Gulf / Caribbean / western-Atlantic tiles (zone Z+15_05 alone
+935,727), and they carry **47.2 % of the corridor sampling weight** (top 10 % of tiles 53.2 % of it; j5b 20.6 %).
+So J5's "50/50" was ~50 % Florida + ~24 % Gulf pilot + ~26 % true corridors, and every J5-family run (J5, j5n, J5T, T3,
+S3) saw a Gulf-heavy corridor sample. "Florida costs Bio-GO-SHIP" is confounded; L and N train on the same data and
+inherit it. **J5p** = J5's Florida domain + only the corridor observations listed in biogoship_global (new
+`training.domain_phases`), 50/50, j5b's statistics: J5p vs j5b isolates the cost of adding Florida.
+(J5c was the first name; it is already the 2026-12-13 evaluation step, hence J5p.)
+Loader step 3 (120975, 96 CPUs) gave the same ~33 sequences/s total as 32 CPUs: the file system is the cap, not CPU;
+the loader fix waits for the global run.
+
+Queue after this: R (120967, running) -> J5p -> T (120970). L and N are cancelled.
+
+```bash
+git pull
+scancel 120968 120969
+A=191001-366746; G=/scratch/ptolemy/users/hmp278/envs/oefm_gpu
+C="--account=$A --partition=gpu-a100-mig7 --gres=none --time=48:00:00 --output=logs/%x_%j.out"
+SM="python -m oefm.model.train --arm A --benchmark 3 --override data.tile_store=v3 optim.per_gpu_batch=2 optim.effective_batch=2 data.num_workers=2"
+# P1. CPU check: the corridor domain must have 0 observations outside biogoship_global, then a 3-step smoke test
+p1=$(sbatch --parsable $C --cpus-per-task=16 --mem=96G --job-name=oefm_j5p_check --wrap "export OEFM_ENV=$G OEFM_CONFIG=config/j5p_florida_biogoship.yaml; source cluster/env.sh; set -e; \
+  python scripts/index_audit.py --compare-config config/j5b_biogoship_only.yaml --out data/runs/index_audit_j5p.csv | tee logs/j5p_audit.txt; \
+  grep -q 'domain biogoship: .*NOT in biogoship_global: 0 (' logs/j5p_audit.txt; echo AUDIT OK; \
+  $SM --name smoke_p; echo SMOKE OK")
+# J5p training (4 GPUs, ~43 h) after R, only if P1 passed
+j=$(sbatch --parsable --account=$A --dependency=afterok:$p1,afterany:120967 \
+  --export=ALL,OEFM_CONFIG=config/j5p_florida_biogoship.yaml,ARM=A,NAME=j5p_A_s1,OVERRIDES="data.tile_store=v3",CHAIN=1 cluster/train.sbatch)
+scontrol update job 120970 Dependency=afterany:$j
+echo "P1 $p1  J5p $j"
+squeue -u $USER
+```
+Paste back: the echo line and squeue; when P1 finishes, `grep -v RuntimeWarning logs/oefm_j5p_check_<id>.out | grep -v "^ *Z+"`
+(expect "AUDIT OK", "SMOKE OK", ~3.38 M corridor observations, shared with j5b ~3.38 M). If P1 fails, J5p stays PD
+(DependencyNeverSatisfied) and T waits on it: paste the error; to keep the GPU busy meanwhile,
+`scontrol update job 120970 Dependency=afterany:120967`.
+
+## Loader, step 3: is the cap CPU or file system? Same test with 96 CPUs (2026-12-28) ✅ 120975: same cap, file system
 
 Step 2 (120972, 32 CPUs, while R trains on the same file system): 4 concurrent loaders give 8.4-8.9 sequences/s each
 at 8 workers, 7.4-8.2 at 12, 7.8-7.9 at 16, i.e. a fixed ~32-34 sequences/s in total whatever the worker count. That
@@ -1039,7 +1077,7 @@ done'
 ```
 Paste back: the job id and `cat logs/oefm_loader_conc_<id>.out` (8 lines).
 
-## Index audit: do J5 and j5b train on the same corridor observations? (2026-12-28) ▶️ rerun 120974 (120973 failed: no torch in the default env)
+## Index audit: do J5 and j5b train on the same corridor observations? (2026-12-28) ✅ 120974 (120973 failed: no torch): no, 33.8 % extra Gulf pilot observations, 47.2 % of the corridor weight -> J5p
 
 A1 (120964) did not support L's premise: Florida's share of the summed squared error is 0.38-0.71 at 50/50 and
 0.07-0.29 at j5n's 14.5 %, not the ~95 % / 77 % expected from its ~20x variance (the trained models leave a similar or
@@ -1057,7 +1095,7 @@ sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --cpus-per-
 ```
 Paste back: the job id, then `grep -v -e RuntimeWarning logs/oefm_index_audit_<id>.out`.
 If the extra observations are real and carry much of J5's corridor sampling weight, L and N (both on J5's data) are
-replaced by **J5c**: Florida + j5b's exact corridor observations (a per-domain phase filter), the clean test of
+replaced by **J5p** (named J5c at first; J5c is the 2026-12-13 evaluation step): Florida + j5b's exact corridor observations (a per-domain phase filter), the clean test of
 whether Florida itself costs Bio-GO-SHIP. L (120968) does not start before R ends (~34 h), so there is time.
 
 ## Loader, step 2: 4 loaders at once, 8 / 12 / 16 workers each (2026-12-28) ✅ 120972
@@ -1089,7 +1127,7 @@ Paste back: the job id, then `cat logs/oefm_loader_conc_<id>.out` (12 lines: 4 r
 many CPUs the GPU nodes have (`scontrol show node ptolemy-gpu-02 | grep -o "CPUTot=[0-9]*"`), since 16 workers x 4
 ranks may need more than the 32 CPUs train.sbatch asks for.
 
-## Week plan: R (Granite-style SST on j5b), L (per-domain loss balance), N (balanced statistics), T (SST as target only) (2026-12-28) ▶️ submitted: A1 120964, S1 120965 ✅, S2 120966, R 120967, L 120968, N 120969, T 120970
+## Week plan: R (Granite-style SST on j5b), L (per-domain loss balance), N (balanced statistics), T (SST as target only) (2026-12-28) ▶️ submitted: A1 120964, S1 120965 ✅, S2 120966, R 120967, L 120968 ✖ cancelled, N 120969 ✖ cancelled (-> J5p), T 120970
 
 Order (one full-GPU run at a time, ~34-45 h each; reorder with `scontrol update job <id> Dependency=afterany:<id>`
 as results come in, never `singleton`):
@@ -2997,6 +3035,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-28 | 120974 / 120975 | Index audit ✅: J5 corridor domain 5,110,964 obs, 1,728,670 (33.8 %) not in biogoship_global, on 904 Gulf / Caribbean / W-Atlantic tiles (Z+15_05 935,727), 47.2 % of corridor sampling weight; top 10 % tiles 53.2 % (j5b 20.6 %); shared with j5b 3,382,294, only j5b 27,493. Florida 868,906 obs on 161 tiles. J5 "50/50" was ~50 % Florida + ~24 % Gulf pilot + ~26 % corridors -> L 120968 and N 120969 cancelled, replaced by J5p (training.domain_phases; Florida + j5b corridor obs, j5b stats) after R; T after J5p. Loader step 3 ✅ (96 CPUs): 8.1-8.3 seq/s per loader at 8 workers, 7.3-7.9 at 16 = same cap as 32 CPUs -> file system |
 | 2026-12-28 | 120972 / 120974 | Loader step 2 ✅ (32 CPUs, R training alongside): per loader 8.4-8.9 seq/s at 8 workers, 7.4-8.2 at 12, 7.8-7.9 at 16 -> total capped at ~32-34 seq/s = training demand; more workers do not help. Step 3 (96 CPUs) added to separate CPU from file system. Index audit rerun 120974 |
 | 2026-12-28 | 120973 / 120967 | Index audit 120973 failed: ModuleNotFoundError torch (default env oefm; TrainData imports torch) -> command now sets OEFM_ENV=oefm_gpu. R 120967 running: "physics reconstruction weight calibrated over 800 micro-batches: reconstruction 3.5945, physics 4.6986 -> scale 0.7650, weight 0.3 x scale = 0.2295" |
 | 2026-12-28 | 120964 / 120966 / 120972 | A1 ✅: Florida share of summed squared error 0.38-0.71 at 50/50, 0.07-0.29 at 14.5 % (not dominant; L premise weak); FVU Florida <= corridors in every run; j5b corridor FVU not lower than J5 (PACE 0.73 vs 0.55). Caveat: runs saw different observation subsets (TileSequences rng not reset; fixed). S2 smoke ✅ (phys weight calibrated: scale 1.94, weight 0.58; phys_rec logged) -> R 120967 starts. Loader step 2 submitted 120972. Index audit added (J5 corridors 5.11 M obs vs j5b 3.41 M on ~same tiles) |
