@@ -74,6 +74,9 @@ def main(argv=None) -> None:
         rt = model.train_config
         data.norm = Normalizer.load(run_stats_dir(cfg, rt) / "normstats.json")
         data.rng = np.random.default_rng(args.seed)          # same masks for every run
+        data.seq.rng = np.random.default_rng(args.seed)      # and the same observations ('random' selection);
+        # (2026-12-28 run 120964 reset only data.rng, so runs saw different observation subsets: compare runs by
+        # their Florida / corridor split, not run against run)
         se = defaultdict(float)
         n = defaultdict(int)
         s1, s2 = defaultdict(float), defaultdict(float)
