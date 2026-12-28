@@ -1013,7 +1013,7 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## Bring back the J5bT / T3 and S3 evaluations (2026-12-28) ▶️ to run
+## Bring back the J5bT / T3 and S3 evaluations (2026-12-28) ✅ brought back and analysed (RESULTS.md, "J5bT, T3 (60k) and S3 evaluation")
 
 All jobs from the two sections below are done. Two archives (run from the repo root on Ptolemy):
 ```bash
@@ -1039,7 +1039,7 @@ ls -lh bring_back_j5bt.tgz bring_back_s3.tgz
 If tar says "Cannot stat" for a file, the archive is still written with the rest; paste the message. Copy both
 into `eval_results/` on the Mac (scp from hmp278@ptolemy-login.arc.msstate.edu:/scratch/ptolemy/users/hmp278/ocean_ecology_foundation_model/).
 
-## S3 (J5T with physics dropout 0.6) evaluation; check the J5bT bootstrap (2026-12-26) ✅ submitted: BGS embed 120763, scoring 120764-120769, bootstrap 120770; Florida embed 120771, probes / robust 120772, G-fair 120773 (120748 was pending, no resubmit)
+## S3 (J5T with physics dropout 0.6) evaluation; check the J5bT bootstrap (2026-12-26) ✅ done: BGS embed 120763, scoring 120764-120769, bootstrap 120770; Florida embed 120771, probes / robust 120772, G-fair 120773 (120748 was pending, no resubmit)
 
 S3 (j5t_pd6_A_s1, 120587) finished. Question: with SST dropped 60% of the time in training, does the embedding
 keep J5T's Florida gain, stay good without SST (nophys), and stop breaking at the protocol's 32 PCs + SST on
@@ -2816,6 +2816,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-28 | 120741-120773 | Analysed. Bio-GO-SHIP best probe (all KOs): j5b 16.49, J5bT 15.10, Granite 14.81, T3 14.52, J5 13.67, J5T 13.10, S3 12.88. J5bT - j5b -1.39 [-2.10, -0.63]; J5bT - Granite +0.29 [-1.03, +1.50]; T3 - J5 +0.85 [-0.05, +2.19]; S3 - J5T protocol +1.64 (C 37.52 vs 25.87), best -0.22. Florida eDNA: J5bT - j5b +0.020 to +0.029, J5bT - J5 -0.012 to +0.008, T3 - J5 +0.005 to +0.017, S3 - J5T +0.003 to +0.011, S3 - J5 +0.016 to +0.029 (S3 best in Florida). j5b extended retro 4.29 reproduced. Next training run: your call |
 | 2026-12-28 | 120741-120773 | All J5bT / T3 and S3 evaluation jobs done; bring-back section with both archives (bring_back_j5bt.tgz, bring_back_s3.tgz) and real job ids |
 | 2026-12-26 | 120763-120773 | S3 (43.36 h, rank 106.5 vs J5T 97.9; physics True 2 dropout 0.6) evaluation submitted: BGS embed 120763, scoring 120764-120769, bootstrap 120770; Florida embed 120771, probes 120772, G-fair 120773. J5bT bootstrap 120748 was pending, not dropped |
 | 2026-12-26 | 120587 | S3 (j5t_pd6_A_s1) finished, follow-on 120651 cancelled; evaluation section added (BGS TAG s3, Florida stage2_s3 with J5T, G-fair, bootstrap vs J5T / j5b / Granite). J5bT eval: 120741/43-46/49 done, 120742/47/50/51 running; bootstrap 120748 left the queue early: sacct check + resubmit afterany |
