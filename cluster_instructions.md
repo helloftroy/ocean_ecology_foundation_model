@@ -1013,7 +1013,33 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## S3 (J5T with physics dropout 0.6) evaluation; check the J5bT bootstrap (2026-12-26) ▶️ submitted: BGS embed 120763, scoring 120764-120769, bootstrap 120770; Florida embed 120771, probes / robust 120772, G-fair 120773 (120748 was pending, no resubmit)
+## Bring back the J5bT / T3 and S3 evaluations (2026-12-28) ▶️ to run
+
+All jobs from the two sections below are done. Two archives (run from the repo root on Ptolemy):
+```bash
+B=data_biogoship/processed/regional/eval/benchmark_export
+# 1. J5bT + T3 (60k): BGS embed 120741, bench 120742, diagnose 120743-120747, bootstrap 120748; Florida embed 120749, probes 120750, G-fair 120751
+tar czf bring_back_j5bt.tgz \
+  logs/oefm_bgs_embed_120741.out logs/oefm_bgs_bench_1207{42,43,44,45,46,47}.out logs/oefm_bgs_boot_120748.out \
+  logs/oefm_eval_1207{49,50}.out logs/oefm_granite_fair_120751.out logs/oefm_train_120594.out logs/oefm_train_120595.out \
+  data_biogoship/runs/eval_j5bt/biogoship_*.csv data_biogoship/runs/eval_j5bt/qc_*.npz data_biogoship/reports/bgs_boot_j5bt.csv \
+  data/runs/eval_stage2_j5bt/*.csv data/runs/granite_fair_stage2_j5bt_tc/*.csv \
+  data/runs/j5bt_A_s1/train_config.json data/runs/j5_A_s1_60k/train_config.json \
+  $B/eval_j5bt_*/per_cruise.csv $B/eval_j5bt_*/partition.csv $B/eval_j5_A_s1_60k_*/per_cruise.csv $B/eval_j5_A_s1_60k_*/partition.csv \
+  $B/eval_j5b_*/per_cruise.csv $B/eval_j5b_*/partition.csv $B/eval_granite*/per_cruise.csv $B/eval_granite*/partition.csv
+# 2. S3 (j5t_pd6_A_s1): BGS embed 120763, scoring 120764-120769, bootstrap 120770; Florida embed 120771, probes 120772, G-fair 120773
+tar czf bring_back_s3.tgz \
+  logs/oefm_bgs_embed_120763.out logs/oefm_bgs_bench_1207{64,65,66,67,68,69}.out logs/oefm_bgs_boot_120770.out \
+  logs/oefm_eval_1207{71,72}.out logs/oefm_granite_fair_120773.out logs/oefm_train_120587.out \
+  data_biogoship/runs/eval_s3/biogoship_*.csv data_biogoship/runs/eval_s3/qc_*.npz data_biogoship/reports/bgs_boot_s3.csv \
+  data/runs/eval_stage2_s3/*.csv data/runs/granite_fair_stage2_s3_tc/*.csv data/runs/j5t_pd6_A_s1/train_config.json \
+  $B/eval_j5t_pd6_*/per_cruise.csv $B/eval_j5t_pd6_*/partition.csv
+ls -lh bring_back_j5bt.tgz bring_back_s3.tgz
+```
+If tar says "Cannot stat" for a file, the archive is still written with the rest; paste the message. Copy both
+into `eval_results/` on the Mac (scp from hmp278@ptolemy-login.arc.msstate.edu:/scratch/ptolemy/users/hmp278/ocean_ecology_foundation_model/).
+
+## S3 (J5T with physics dropout 0.6) evaluation; check the J5bT bootstrap (2026-12-26) ✅ submitted: BGS embed 120763, scoring 120764-120769, bootstrap 120770; Florida embed 120771, probes / robust 120772, G-fair 120773 (120748 was pending, no resubmit)
 
 S3 (j5t_pd6_A_s1, 120587) finished. Question: with SST dropped 60% of the time in training, does the embedding
 keep J5T's Florida gain, stay good without SST (nophys), and stop breaking at the protocol's 32 PCs + SST on
@@ -1086,7 +1112,7 @@ once 120742, 120747, 120750, 120751 and the bootstrap are done; the S3 archive (
 pattern with eval_s3, eval_stage2_s3, granite_fair_stage2_s3_tc, bgs_boot_s3.csv, logs/oefm_train_120587.out,
 data/runs/j5t_pd6_A_s1/train_config.json) when its jobs finish.
 
-## J5bT and T3 (60k) evaluation, plus G-fair for j5b (2026-12-25) ▶️ submitted: BGS embed 120741, bench 120742, diagnose 120743-120747, bootstrap 120748; Florida embed 120749, probes / robust 120750, G-fair 120751
+## J5bT and T3 (60k) evaluation, plus G-fair for j5b (2026-12-25) ✅ submitted: BGS embed 120741, bench 120742, diagnose 120743-120747, bootstrap 120748; Florida embed 120749, probes / robust 120750, G-fair 120751
 
 J5bT (j5bt_A_s1, 120594) and T3 (j5_A_s1_60k, 120495 / 120496 / 120595) finished; S3 (120587, follow-on 120651)
 is training. Same tests as j5b, all in one go: Bio-GO-SHIP embed of j5b, J5bT and T3 (J5bT with its SST,
@@ -2790,6 +2816,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-28 | 120741-120773 | All J5bT / T3 and S3 evaluation jobs done; bring-back section with both archives (bring_back_j5bt.tgz, bring_back_s3.tgz) and real job ids |
 | 2026-12-26 | 120763-120773 | S3 (43.36 h, rank 106.5 vs J5T 97.9; physics True 2 dropout 0.6) evaluation submitted: BGS embed 120763, scoring 120764-120769, bootstrap 120770; Florida embed 120771, probes 120772, G-fair 120773. J5bT bootstrap 120748 was pending, not dropped |
 | 2026-12-26 | 120587 | S3 (j5t_pd6_A_s1) finished, follow-on 120651 cancelled; evaluation section added (BGS TAG s3, Florida stage2_s3 with J5T, G-fair, bootstrap vs J5T / j5b / Granite). J5bT eval: 120741/43-46/49 done, 120742/47/50/51 running; bootstrap 120748 left the queue early: sacct check + resubmit afterany |
 | 2026-12-25 | 120741-120751 | J5bT (33.95 h, rank 76.9; SST cube confirmed) and T3 60k (~68.7 h, rank 127.6) evaluation submitted: BGS embed 120741, bench 120742, diagnose 120743-120747, bootstrap 120748; Florida embed 120749, probes 120750, G-fair 120751. S3 120587 at 1 d 15.7 h |
