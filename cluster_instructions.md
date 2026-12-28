@@ -1071,7 +1071,7 @@ Paste back: the echo line and squeue; when they finish, the A1 log (`logs/oefm_l
 `phys_rec` / `phys_w` in the step records. Note: if a run hits 48 h its follow-on and the next run both
 become eligible; if that happens, tell me and we hold the next one.
 
-## CPU week, step 1: normalisation check (D4 with j5b's statistics) and loader profile (2026-12-28) ▶️ to run
+## CPU week, step 1: normalisation check (D4 with j5b's statistics) and loader profile (2026-12-28) ▶️ N1 ✅; loader profiles 120957 / 120958 / 120959 submitted
 
 J6 is on hold. Two CPU checks first.
 
@@ -2921,6 +2921,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-28 | N1 / 120957-120959 | N1 ✅: j5b statistics spread inputs x1.21-1.40 vs j5 (green 1.38-1.40), the same factor for Bio-GO-SHIP and Florida (a smooth per-band rescale; s and m within ~5 %). Florida / Bio-GO-SHIP spread ratio 4.4-4.8 at 531-555 nm under every statistics file -> favours L over N; decide on N after A1. Loader profiles 120957 (S3), 120958 (J5bT), 120959 (J5) submitted |
 | 2026-12-28 | (to run) | Week plan built: stage2.phys_recon (SST masked + reconstructed; physics_input=false = target only), loss.balance=modality_domain, normstats domain balance (config j5nb), scripts/loss_by_domain.py, tests/test_phys_recon.py (4 tests pass, existing stage-2 tests pass). Queue: A1 loss audit, S1 N statistics, S2 smoke -> R j5br -> L j5l -> N j5nb -> T j5btg |
 | 2026-12-28 | (to run) | J6 on hold. CPU step 1: N1 = D4 rerun with j5b statistics (input_zscores.py now also prints spread ratios and the statistics; j5n shares j5 statistics) and L1 = scripts/loader_profile.py (new) for S3 / J5bT / T3 configs in a chain |
 | 2026-12-28 | 120741-120773 | Analysed. Bio-GO-SHIP best probe (all KOs): j5b 16.49, J5bT 15.10, Granite 14.81, T3 14.52, J5 13.67, J5T 13.10, S3 12.88. J5bT - j5b -1.39 [-2.10, -0.63]; J5bT - Granite +0.29 [-1.03, +1.50]; T3 - J5 +0.85 [-0.05, +2.19]; S3 - J5T protocol +1.64 (C 37.52 vs 25.87), best -0.22. Florida eDNA: J5bT - j5b +0.020 to +0.029, J5bT - J5 -0.012 to +0.008, T3 - J5 +0.005 to +0.017, S3 - J5T +0.003 to +0.011, S3 - J5 +0.016 to +0.029 (S3 best in Florida). j5b extended retro 4.29 reproduced. Next training run: your call |
