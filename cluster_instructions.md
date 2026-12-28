@@ -1013,6 +1013,53 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
+## CPU week, step 1: normalisation check (D4 with j5b's statistics) and loader profile (2026-12-28) ▶️ to run
+
+J6 is on hold. Two CPU checks first.
+
+(N1) Normalisation. Hypothesis: any Florida data costs Bio-GO-SHIP through the input statistics. Every run
+trained with Florida (J5, j5n, J5T, T3, S3) uses `train_stats/j5_florida_biogoship` (j5n too, despite only
+~14.5 % Florida steps); j5b and J5bT use `train_stats/j5_biogoship_only`; v3 runs `pilot_florida_gulf`.
+D4 again, now with all three files: where Bio-GO-SHIP and Florida inputs land, their spread, the ratio of
+spreads against j5's statistics, and the statistics themselves at the MODIS bands. Seconds, login node.
+
+(L1) Loader. Each training worker needs ~1 s per sequence; the wait share ranged 0.5 % (J5bT, corridors only)
+to 28 % (S3) and 34 % (j5n) on the same node. `scripts/loader_profile.py` builds the training dataset as
+training does and times the pieces per domain (store opens, array reads, OLCI block mean, physics,
+normalisation), repeats with the store handles closed (page cache warm), cProfiles a mixed sample, then
+measures DataLoader sequences/s at 8 and 32 workers, mixed and per domain. Three configs, one after the
+other so they don't compete for the file system: S3's (Florida + corridors + SST), J5bT's (corridors + SST),
+T3's (Florida + corridors, no physics). ~1 h each, probably less.
+
+```bash
+git pull
+# N1 (login node, seconds)
+/scratch/ptolemy/users/hmp278/envs/oefm/bin/python scripts/input_zscores.py \
+  --emb bgs=data_biogoship/runs/eval_j5/embeddings_causal_visible.npz florida=data/runs/eval_stage2_j5/embeddings_causal_visible.npz \
+  --stats j5=data/processed/global/tiles/v3/train_stats/j5_florida_biogoship \
+          j5b=data/processed/global/tiles/v3/train_stats/j5_biogoship_only \
+          v3=data/processed/global/tiles/v3/train_stats/pilot_florida_gulf \
+  --out data_biogoship/runs/eval_j5/input_zscores_j5b.csv
+# L1 (CPU, three jobs in a chain)
+A=191001-366746; G=/scratch/ptolemy/users/hmp278/envs/oefm_gpu
+P="--account=$A --partition=gpu-a100-mig7 --gres=none --cpus-per-task=32 --mem=96G --time=48:00:00 --job-name=oefm_loader_prof --output=logs/%x_%j.out"
+L="python scripts/loader_profile.py --n 150 --workers 8 32 --batches 15"
+l1=$(sbatch --parsable $P --wrap "export OEFM_ENV=$G OEFM_CONFIG=config/j5t_florida_biogoship_sst.yaml; source cluster/env.sh; $L --override data.tile_store=v3 stage2.physics=true --out data/runs/loader_profile_s3.csv")
+l2=$(sbatch --parsable $P --dependency=afterany:$l1 --wrap "export OEFM_ENV=$G OEFM_CONFIG=config/j5b_biogoship_only.yaml OEFM_PHYSICS_PATH=$PWD/data/processed/global/tiles/v3/physics/j5t_florida_biogoship_sst/physics_daily.zarr; source cluster/env.sh; $L --override data.tile_store=v3 stage2.physics=true --out data/runs/loader_profile_j5bt.csv")
+l3=$(sbatch --parsable $P --dependency=afterany:$l2 --wrap "export OEFM_ENV=$G OEFM_CONFIG=config/j5_florida_biogoship.yaml; source cluster/env.sh; $L --override data.tile_store=v3 --out data/runs/loader_profile_j5.csv")
+echo "loader profiles $l1 $l2 $l3"
+```
+Paste back: the whole N1 output (tables at the end), the three job ids, and when they finish
+`cat logs/oefm_loader_prof_<id>.out` for each (or copy `data/runs/loader_profile_*.csv` and the logs).
+If the first one stops with an error in the profiler itself, paste it and cancel the other two.
+
+Reading N1: if j5b's statistics spread Bio-GO-SHIP inputs much wider than j5's (SD ratio well above 1 in
+488-678 nm) and push Florida's coastal values further out, the mechanism is plausible. That still doesn't
+prove it: statistics and Florida data change together in every run so far, and a per-band rescaling is
+something the encoder's first layer could in principle absorb. The decisive test is one GPU run: J5's data and
+domain shares with j5b's statistics (a config with `processing.stats_dir` pointing at j5_biogoship_only).
+If the two files are close, the hypothesis is out and the cost comes from the Florida data itself.
+
 ## Bring back the J5bT / T3 and S3 evaluations (2026-12-28) ✅ brought back and analysed (RESULTS.md, "J5bT, T3 (60k) and S3 evaluation")
 
 All jobs from the two sections below are done. Two archives (run from the repo root on Ptolemy):
@@ -2816,6 +2863,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-28 | (to run) | J6 on hold. CPU step 1: N1 = D4 rerun with j5b statistics (input_zscores.py now also prints spread ratios and the statistics; j5n shares j5 statistics) and L1 = scripts/loader_profile.py (new) for S3 / J5bT / T3 configs in a chain |
 | 2026-12-28 | 120741-120773 | Analysed. Bio-GO-SHIP best probe (all KOs): j5b 16.49, J5bT 15.10, Granite 14.81, T3 14.52, J5 13.67, J5T 13.10, S3 12.88. J5bT - j5b -1.39 [-2.10, -0.63]; J5bT - Granite +0.29 [-1.03, +1.50]; T3 - J5 +0.85 [-0.05, +2.19]; S3 - J5T protocol +1.64 (C 37.52 vs 25.87), best -0.22. Florida eDNA: J5bT - j5b +0.020 to +0.029, J5bT - J5 -0.012 to +0.008, T3 - J5 +0.005 to +0.017, S3 - J5T +0.003 to +0.011, S3 - J5 +0.016 to +0.029 (S3 best in Florida). j5b extended retro 4.29 reproduced. Next training run: your call |
 | 2026-12-28 | 120741-120773 | All J5bT / T3 and S3 evaluation jobs done; bring-back section with both archives (bring_back_j5bt.tgz, bring_back_s3.tgz) and real job ids |
 | 2026-12-26 | 120763-120773 | S3 (43.36 h, rank 106.5 vs J5T 97.9; physics True 2 dropout 0.6) evaluation submitted: BGS embed 120763, scoring 120764-120769, bootstrap 120770; Florida embed 120771, probes 120772, G-fair 120773. J5bT bootstrap 120748 was pending, not dropped |

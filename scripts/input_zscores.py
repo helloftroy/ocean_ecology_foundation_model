@@ -15,6 +15,8 @@ as the reference, the Florida evaluation samples.
         --out data_biogoship/runs/eval_j5/input_zscores.csv
 
 --stats takes the directories holding normstats.json (each run's `data.stats_dir`, see its config.json).
+Also prints the spread ratio against the first --stats, and the statistics themselves at the MODIS bands
+(-> <out>_params.csv). 2026-12-28: rerun with j5b's statistics (j5_biogoship_only); j5n uses j5's file.
 """
 
 from __future__ import annotations
@@ -65,7 +67,29 @@ def main(argv=None) -> None:
     print(d.pivot_table(index="band", columns=["samples", "stats"], values="q50").round(2).to_string())
     print("\nShare |z| > 3 by band:")
     print(d.pivot_table(index="band", columns=["samples", "stats"], values="share_abs_gt3").round(3).to_string())
-    print(f"-> {args.out}")
+    print("\nSpread (SD of z) by band:")
+    print(d.pivot_table(index="band", columns=["samples", "stats"], values="sd").round(2).to_string())
+    names = [s.split("=", 1)[0] for s in args.stats]
+    if len(names) > 1:
+        sd = d.pivot_table(index="band", columns=["samples", "stats"], values="sd")
+        print(f"\nSpread relative to {names[0]}'s statistics (SD ratio; > 1 = wider):")
+        print(pd.concat({(sm, st): sd[(sm, st)] / sd[(sm, names[0])] for sm in sd.columns.levels[0]
+                         for st in names[1:] if (sm, st) in sd and (sm, names[0]) in sd}, axis=1).round(2).to_string())
+    # the statistics themselves: y = (asinh(x / s) - m) / sd at the MODIS bands; what each file was fitted on
+    prow = []
+    for s in args.stats:
+        sn, sdir = s.split("=", 1)
+        norm = Normalizer.load(Path(sdir) / "normstats.json")
+        sv, mv, dv = norm.params("rrs", MODIS_REF_WL)
+        st = norm.stats["rrs"]
+        print(f"\n{sn}: {sdir}: rrs fitted on {st.get('observations')} observations, products {st.get('products')}")
+        prow += [dict(stats=sn, band=int(w), s=a, m=b, sd=c) for w, a, b, c in zip(MODIS_REF_WL, sv, mv, dv)]
+    pr = pd.DataFrame(prow)
+    pout = Path(args.out).with_name(Path(args.out).stem + "_params.csv")
+    pr.to_csv(pout, index=False)
+    print("\nStatistics at the MODIS bands (s = asinh scale, m / sd = mean / SD of asinh(x / s)):")
+    print(pr.pivot_table(index="band", columns="stats", values=["s", "m", "sd"]).to_string(float_format=lambda v: f"{v:.4g}"))
+    print(f"-> {args.out}, {pout}")
 
 
 if __name__ == "__main__":
