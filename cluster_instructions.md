@@ -1013,7 +1013,33 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## Index audit: do J5 and j5b train on the same corridor observations? (2026-12-28) ▶️ 120973 failed (no torch in the default env: fixed, needs OEFM_ENV=oefm_gpu); rerun
+## Loader, step 3: is the cap CPU or file system? Same test with 96 CPUs (2026-12-28) ▶️ to run
+
+Step 2 (120972, 32 CPUs, while R trains on the same file system): 4 concurrent loaders give 8.4-8.9 sequences/s each
+at 8 workers, 7.4-8.2 at 12, 7.8-7.9 at 16, i.e. a fixed ~32-34 sequences/s in total whatever the worker count. That
+matches the training demand (28-44 / s), so it explains the 12-28 % waits, and more workers on 32 CPUs do not help.
+Two candidates: CPU (4 x 8 workers already fill 32 CPUs; train.sbatch asks for 32 of the node's 128) or the file
+system (~530 zip opens/s, each several small reads; R's loaders share it). Same test with 96 CPUs, 8 and 16 workers:
+if the total rises clearly, the fix is cheap (train.sbatch --cpus-per-task=96 + more workers); if it stays ~33, it is
+the file system and the fix is fewer reads per sequence (metadata caching now; a tile-major training cache for the
+global run).
+
+```bash
+git pull
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --cpus-per-task=96 --mem=192G --time=48:00:00 \
+  --job-name=oefm_loader_conc --output=logs/%x_%j.out --wrap '
+export OEFM_ENV=/scratch/ptolemy/users/hmp278/envs/oefm_gpu OEFM_CONFIG=config/j5_florida_biogoship.yaml; source cluster/env.sh
+for W in 8 16; do
+  for r in 0 1 2 3; do
+    python scripts/loader_profile.py --override data.tile_store=v3 --throughput-only --domain mixed --workers $W \
+      --batches 30 --seed $((1000 + 100 * W + r)) --out data/runs/loader_conc96_w${W}_r${r}.csv 2>/dev/null | grep DataLoader &
+  done
+  wait
+done'
+```
+Paste back: the job id and `cat logs/oefm_loader_conc_<id>.out` (8 lines).
+
+## Index audit: do J5 and j5b train on the same corridor observations? (2026-12-28) ▶️ rerun 120974 (120973 failed: no torch in the default env)
 
 A1 (120964) did not support L's premise: Florida's share of the summed squared error is 0.38-0.71 at 50/50 and
 0.07-0.29 at j5n's 14.5 %, not the ~95 % / 77 % expected from its ~20x variance (the trained models leave a similar or
@@ -1034,7 +1060,7 @@ If the extra observations are real and carry much of J5's corridor sampling weig
 replaced by **J5c**: Florida + j5b's exact corridor observations (a per-domain phase filter), the clean test of
 whether Florida itself costs Bio-GO-SHIP. L (120968) does not start before R ends (~34 h), so there is time.
 
-## Loader, step 2: 4 loaders at once, 8 / 12 / 16 workers each (2026-12-28) ▶️ submitted 120972
+## Loader, step 2: 4 loaders at once, 8 / 12 / 16 workers each (2026-12-28) ✅ 120972
 
 L1 (120957-120959) found each sequence opens ~15.6 different granule zip files (the open-store cache never hits)
 and spends its time waiting on the file system: zip directory parsing ~22 %, zarr array metadata ~23 %, group open
@@ -2971,6 +2997,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-28 | 120972 / 120974 | Loader step 2 ✅ (32 CPUs, R training alongside): per loader 8.4-8.9 seq/s at 8 workers, 7.4-8.2 at 12, 7.8-7.9 at 16 -> total capped at ~32-34 seq/s = training demand; more workers do not help. Step 3 (96 CPUs) added to separate CPU from file system. Index audit rerun 120974 |
 | 2026-12-28 | 120973 / 120967 | Index audit 120973 failed: ModuleNotFoundError torch (default env oefm; TrainData imports torch) -> command now sets OEFM_ENV=oefm_gpu. R 120967 running: "physics reconstruction weight calibrated over 800 micro-batches: reconstruction 3.5945, physics 4.6986 -> scale 0.7650, weight 0.3 x scale = 0.2295" |
 | 2026-12-28 | 120964 / 120966 / 120972 | A1 ✅: Florida share of summed squared error 0.38-0.71 at 50/50, 0.07-0.29 at 14.5 % (not dominant; L premise weak); FVU Florida <= corridors in every run; j5b corridor FVU not lower than J5 (PACE 0.73 vs 0.55). Caveat: runs saw different observation subsets (TileSequences rng not reset; fixed). S2 smoke ✅ (phys weight calibrated: scale 1.94, weight 0.58; phys_rec logged) -> R 120967 starts. Loader step 2 submitted 120972. Index audit added (J5 corridors 5.11 M obs vs j5b 3.41 M on ~same tiles) |
 | 2026-12-28 | 120957-120959 / 120964-120970 | Loader profiles ✅: ~15.6 granule-store opens per sequence (no cache hits); time is file-system waiting (zip directory ~22 %, array metadata ~23 %, group / attrs ~17 %, chunks + decode ~23 %); single process 0.28-0.88 s / sequence, cold ~2x warm; 32-worker throughput was inflated (fixed). Week plan submitted: A1 120964, S1 120965 ✅ (j5_domain_balanced: 214 observations per (domain, product); PACE ridge hold-out 0.956), S2 120966, R 120967, L 120968, N 120969, T 120970. Loader step 2 (4 concurrent loaders, 8 / 12 / 16 workers) added |
