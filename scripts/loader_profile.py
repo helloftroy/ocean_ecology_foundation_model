@@ -147,6 +147,8 @@ def single(data, ks, label) -> dict:
 
 
 def throughput(data, ks, workers, batch, batches) -> float:
+    """Steady-state sequences/s: the first `workers` batches (built in parallel while the workers start, which
+    inflated the first version of this measurement) are skipped, then `batches` batches are timed."""
     import torch
 
     from oefm.model.data import collate
@@ -154,7 +156,8 @@ def throughput(data, ks, workers, batch, batches) -> float:
     dl = torch.utils.data.DataLoader(data, batch_size=batch, sampler=[int(k) for k in ks], collate_fn=collate,
                                      num_workers=workers, prefetch_factor=4, persistent_workers=False)
     it = iter(dl)
-    next(it)                                   # worker start-up and the first batch excluded
+    for _ in range(max(1, workers)):
+        next(it)
     t0 = time.perf_counter()
     got = 0
     for _ in range(batches):
@@ -180,6 +183,9 @@ def main(argv=None) -> None:
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--batches", type=int, default=15)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--throughput-only", action="store_true",
+                    help="skip the single-process passes; only DataLoader sequences/s (run 4 copies at once to mimic 4 ranks)")
+    ap.add_argument("--domain", default="", help="throughput for this domain only (default: mixed and each domain)")
     ap.add_argument("--out", default="data/runs/loader_profile.csv")
     args = ap.parse_args(argv)
 
@@ -188,7 +194,7 @@ def main(argv=None) -> None:
     dom = domains(data)
     present = sorted(set(dom))
     obs = data.seq.obs
-    for d in present:
+    for d in ([] if args.throughput_only else present):
         o = obs[obs["domain"] == d] if "domain" in obs.columns else obs
         tiles = o["tile_id"].nunique()
         stores = o["output_path"].drop_duplicates()
@@ -201,7 +207,7 @@ def main(argv=None) -> None:
 
     rng = np.random.default_rng(args.seed)
     rows, prof = [], None
-    for which in present + (["mixed"] if len(present) > 1 else []):
+    for which in ([] if args.throughput_only else present + (["mixed"] if len(present) > 1 else [])):
         ks = draw(data, dom, which, args.n, rng)
         data.seq.stores.c.clear()
         data.seq._attrs.clear()
@@ -228,8 +234,9 @@ def main(argv=None) -> None:
         print("\n".join(s.getvalue().splitlines()[:60]))
 
     for nw in args.workers:
-        for which in (["mixed"] if len(present) > 1 else []) + present:
-            ks = draw(data, dom, which, args.batch * (args.batches + 1), rng)
+        whiches = [args.domain] if args.domain else (["mixed"] if len(present) > 1 else []) + present
+        for which in whiches:
+            ks = draw(data, dom, which, args.batch * (args.batches + nw + 2), rng)
             t0 = time.perf_counter()
             sps = throughput(data, ks, nw, args.batch, args.batches)
             rows.append({"pass": f"dataloader_w{nw}", "domain": which, "seq_per_s": sps})

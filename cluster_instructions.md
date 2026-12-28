@@ -1013,7 +1013,36 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## Week plan: R (Granite-style SST on j5b), L (per-domain loss balance), N (balanced statistics), T (SST as target only) (2026-12-28) ▶️ to run
+## Loader, step 2: 4 loaders at once, 8 / 12 / 16 workers each (2026-12-28) ▶️ to run
+
+L1 (120957-120959) found each sequence opens ~15.6 different granule zip files (the open-store cache never hits)
+and spends its time waiting on the file system: zip directory parsing ~22 %, zarr array metadata ~23 %, group open
+and attributes ~17 %, chunk data + decode ~23 %; normalisation 2-7 %, physics 0-2 %. Cold files double the cost
+(corridors 0.88 s / sequence in the first profile, 0.43 s in the third on the same data). Its throughput numbers at
+32 workers were inflated (all batches were already in flight; fixed: the first `workers` batches are now skipped).
+Training needs ~28-44 sequences/s in total (compute-only rates of J5, S3, T3), i.e. 7-11 per rank. This measures
+what one rank's loader delivers while three others read at the same time (as in training), at 8 (current), 12 and
+16 workers each, on J5's data (what L and N train on). If 12-16 workers give > 2x the demand, L, N and T get
+`data.num_workers` raised before they start (R, corridors only like J5bT, waited < 4 %: leave it).
+
+```bash
+git pull
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --cpus-per-task=32 --mem=128G --time=48:00:00 \
+  --job-name=oefm_loader_conc --output=logs/%x_%j.out --wrap '
+export OEFM_ENV=/scratch/ptolemy/users/hmp278/envs/oefm_gpu OEFM_CONFIG=config/j5_florida_biogoship.yaml; source cluster/env.sh
+for W in 8 12 16; do
+  for r in 0 1 2 3; do
+    python scripts/loader_profile.py --override data.tile_store=v3 --throughput-only --domain mixed --workers $W \
+      --batches 30 --seed $((100 * W + r)) --out data/runs/loader_conc_w${W}_r${r}.csv 2>/dev/null | grep DataLoader &
+  done
+  wait
+done'
+```
+Paste back: the job id, then `cat logs/oefm_loader_conc_<id>.out` (12 lines: 4 ranks x 3 worker counts). Also: how
+many CPUs the GPU nodes have (`scontrol show node ptolemy-gpu-02 | grep -o "CPUTot=[0-9]*"`), since 16 workers x 4
+ranks may need more than the 32 CPUs train.sbatch asks for.
+
+## Week plan: R (Granite-style SST on j5b), L (per-domain loss balance), N (balanced statistics), T (SST as target only) (2026-12-28) ▶️ submitted: A1 120964, S1 120965 ✅, S2 120966, R 120967, L 120968, N 120969, T 120970
 
 Order (one full-GPU run at a time, ~34-45 h each; reorder with `scontrol update job <id> Dependency=afterany:<id>`
 as results come in, never `singleton`):
@@ -1071,7 +1100,7 @@ Paste back: the echo line and squeue; when they finish, the A1 log (`logs/oefm_l
 `phys_rec` / `phys_w` in the step records. Note: if a run hits 48 h its follow-on and the next run both
 become eligible; if that happens, tell me and we hold the next one.
 
-## CPU week, step 1: normalisation check (D4 with j5b's statistics) and loader profile (2026-12-28) ▶️ N1 ✅; loader profiles 120957 / 120958 / 120959 submitted
+## CPU week, step 1: normalisation check (D4 with j5b's statistics) and loader profile (2026-12-28) ✅ N1; loader profiles 120957 / 120958 / 120959 ✅
 
 J6 is on hold. Two CPU checks first.
 
@@ -2921,6 +2950,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-28 | 120957-120959 / 120964-120970 | Loader profiles ✅: ~15.6 granule-store opens per sequence (no cache hits); time is file-system waiting (zip directory ~22 %, array metadata ~23 %, group / attrs ~17 %, chunks + decode ~23 %); single process 0.28-0.88 s / sequence, cold ~2x warm; 32-worker throughput was inflated (fixed). Week plan submitted: A1 120964, S1 120965 ✅ (j5_domain_balanced: 214 observations per (domain, product); PACE ridge hold-out 0.956), S2 120966, R 120967, L 120968, N 120969, T 120970. Loader step 2 (4 concurrent loaders, 8 / 12 / 16 workers) added |
 | 2026-12-28 | N1 / 120957-120959 | N1 ✅: j5b statistics spread inputs x1.21-1.40 vs j5 (green 1.38-1.40), the same factor for Bio-GO-SHIP and Florida (a smooth per-band rescale; s and m within ~5 %). Florida / Bio-GO-SHIP spread ratio 4.4-4.8 at 531-555 nm under every statistics file -> favours L over N; decide on N after A1. Loader profiles 120957 (S3), 120958 (J5bT), 120959 (J5) submitted |
 | 2026-12-28 | (to run) | Week plan built: stage2.phys_recon (SST masked + reconstructed; physics_input=false = target only), loss.balance=modality_domain, normstats domain balance (config j5nb), scripts/loss_by_domain.py, tests/test_phys_recon.py (4 tests pass, existing stage-2 tests pass). Queue: A1 loss audit, S1 N statistics, S2 smoke -> R j5br -> L j5l -> N j5nb -> T j5btg |
 | 2026-12-28 | (to run) | J6 on hold. CPU step 1: N1 = D4 rerun with j5b statistics (input_zscores.py now also prints spread ratios and the statistics; j5n shares j5 statistics) and L1 = scripts/loader_profile.py (new) for S3 / J5bT / T3 configs in a chain |
