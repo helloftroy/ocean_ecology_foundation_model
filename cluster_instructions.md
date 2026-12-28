@@ -1013,7 +1013,7 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## Index audit: do J5 and j5b train on the same corridor observations? (2026-12-28) ▶️ to run
+## Index audit: do J5 and j5b train on the same corridor observations? (2026-12-28) ▶️ 120973 failed (no torch in the default env: fixed, needs OEFM_ENV=oefm_gpu); rerun
 
 A1 (120964) did not support L's premise: Florida's share of the summed squared error is 0.38-0.71 at 50/50 and
 0.07-0.29 at j5n's 14.5 %, not the ~95 % / 77 % expected from its ~20x variance (the trained models leave a similar or
@@ -1026,7 +1026,7 @@ data, and "any Florida data costs Bio-GO-SHIP" is confounded. Login node or CPU 
 ```bash
 git pull
 sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --cpus-per-task=4 --mem=64G --time=48:00:00 \
-  --job-name=oefm_index_audit --output=logs/%x_%j.out --wrap "export OEFM_CONFIG=config/j5_florida_biogoship.yaml; source cluster/env.sh; \
+  --job-name=oefm_index_audit --output=logs/%x_%j.out --wrap "export OEFM_ENV=/scratch/ptolemy/users/hmp278/envs/oefm_gpu OEFM_CONFIG=config/j5_florida_biogoship.yaml; source cluster/env.sh; \
   python scripts/index_audit.py --compare-config config/j5b_biogoship_only.yaml"
 ```
 Paste back: the job id, then `grep -v -e RuntimeWarning logs/oefm_index_audit_<id>.out`.
@@ -2971,6 +2971,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-28 | 120973 / 120967 | Index audit 120973 failed: ModuleNotFoundError torch (default env oefm; TrainData imports torch) -> command now sets OEFM_ENV=oefm_gpu. R 120967 running: "physics reconstruction weight calibrated over 800 micro-batches: reconstruction 3.5945, physics 4.6986 -> scale 0.7650, weight 0.3 x scale = 0.2295" |
 | 2026-12-28 | 120964 / 120966 / 120972 | A1 ✅: Florida share of summed squared error 0.38-0.71 at 50/50, 0.07-0.29 at 14.5 % (not dominant; L premise weak); FVU Florida <= corridors in every run; j5b corridor FVU not lower than J5 (PACE 0.73 vs 0.55). Caveat: runs saw different observation subsets (TileSequences rng not reset; fixed). S2 smoke ✅ (phys weight calibrated: scale 1.94, weight 0.58; phys_rec logged) -> R 120967 starts. Loader step 2 submitted 120972. Index audit added (J5 corridors 5.11 M obs vs j5b 3.41 M on ~same tiles) |
 | 2026-12-28 | 120957-120959 / 120964-120970 | Loader profiles ✅: ~15.6 granule-store opens per sequence (no cache hits); time is file-system waiting (zip directory ~22 %, array metadata ~23 %, group / attrs ~17 %, chunks + decode ~23 %); single process 0.28-0.88 s / sequence, cold ~2x warm; 32-worker throughput was inflated (fixed). Week plan submitted: A1 120964, S1 120965 ✅ (j5_domain_balanced: 214 observations per (domain, product); PACE ridge hold-out 0.956), S2 120966, R 120967, L 120968, N 120969, T 120970. Loader step 2 (4 concurrent loaders, 8 / 12 / 16 workers) added |
 | 2026-12-28 | N1 / 120957-120959 | N1 ✅: j5b statistics spread inputs x1.21-1.40 vs j5 (green 1.38-1.40), the same factor for Bio-GO-SHIP and Florida (a smooth per-band rescale; s and m within ~5 %). Florida / Bio-GO-SHIP spread ratio 4.4-4.8 at 531-555 nm under every statistics file -> favours L over N; decide on N after A1. Loader profiles 120957 (S3), 120958 (J5bT), 120959 (J5) submitted |
