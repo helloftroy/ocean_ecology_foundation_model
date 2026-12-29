@@ -1013,7 +1013,49 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## J5p replaces L and N: Florida + exactly j5b's corridor observations (2026-12-28) ▶️ to submit
+## Loader fix, test: tile cache for J5p's observations (2026-12-29) ▶️ to run (CPU, alongside R)
+
+Loader steps 2-3: 4 concurrent loaders cap at ~33 sequences/s with 32 or 96 CPUs; L1 put ~62 % of each read in
+zip-directory / group / array-metadata overhead (each of the ~16 observations of a sequence sits in a different
+granule store). `oefm/tilecache.py` reads each granule store once and writes every observation as one fixed-size
+record in a few flat files per product; the loader then does one `pread` per observation (env
+`OEFM_TILE_CACHE=<dir>`; uncached observations fall back to the stores; OLCI 300 m for evaluation bypasses it).
+Records are the stored int16 codes (MODIS / VIIRS / PACE, decoded with the same expression) or OLCI's 1.2 km
+floats, so samples are bit-identical (tests/test_tilecache.py; C2 re-checks on real stores). Expected size for
+J5p's ~4.25 M observations: ~150-250 GB (PACE ~350 KB per observation, VIIRS ~22 KB). Nothing in the queue
+uses the cache: J5p (120980) and T (120970) run unchanged unless we decide otherwise after C2.
+
+```bash
+git pull
+df -h data/processed/global/tiles/v3 ; lfs quota -h -u $USER /scratch 2>/dev/null | head -4
+A=191001-366746; G=/scratch/ptolemy/users/hmp278/envs/oefm_gpu
+C="--account=$A --partition=gpu-a100-mig7 --gres=none --time=48:00:00"
+TC=data/processed/global/tiles/v3/train_cache/j5p
+# C1. build: 64 shards by granule, at most 8 at once (R is reading the same file system)
+c1=$(sbatch --parsable $C --array=0-63%8 --cpus-per-task=4 --mem=64G --job-name=oefm_tcache --output=logs/%x_%A_%a.out \
+  --wrap "export OEFM_ENV=$G OEFM_CONFIG=config/j5p_florida_biogoship.yaml; source cluster/env.sh; python -m oefm.tilecache build --out $TC --shards 64")
+# C2. bit-for-bit check on 2,000 observations, then the step-3 throughput test with and without the cache (32 CPUs, like a rank's share)
+c2=$(sbatch --parsable $C --dependency=afterok:$c1 --cpus-per-task=32 --mem=192G --job-name=oefm_tcache_test --output=logs/%x_%j.out --wrap '
+export OEFM_ENV=/scratch/ptolemy/users/hmp278/envs/oefm_gpu OEFM_CONFIG=config/j5p_florida_biogoship.yaml; source cluster/env.sh; set -e
+TC=data/processed/global/tiles/v3/train_cache/j5p
+python -m oefm.tilecache status --cache $TC; du -sh $TC
+python -m oefm.tilecache check --cache $TC --n 2000 2>&1 | grep -v RuntimeWarning | grep -v "raw_mean"
+for CACHE in on off; do
+  if [ $CACHE = on ]; then export OEFM_TILE_CACHE=$TC; else unset OEFM_TILE_CACHE; fi
+  for r in 0 1 2 3; do
+    python scripts/loader_profile.py --override data.tile_store=v3 --throughput-only --domain mixed --workers 8 \
+      --batches 30 --seed $((2000 + r)) --out data/runs/loader_cache_${CACHE}_r${r}.csv 2>/dev/null | sed "s/^/cache $CACHE: /" | grep DataLoader &
+  done
+  wait
+done'
+)
+echo "C1 $c1  C2 $c2"
+```
+Paste back: the df / quota lines and the echo line; while C1 runs, `tail -2 logs/oefm_tcache_${c1}_0.out` (progress, GB
+per shard: x 64 = total; cancel with `scancel $c1` if that will not fit); when C2 is done, `cat logs/oefm_tcache_test_<id>.out`
+(expect "0 mismatches", "CACHE CHECK OK", then 4 "cache on" and 4 "cache off" lines; off should repeat ~8 seq/s per loader).
+
+## J5p replaces L and N: Florida + exactly j5b's corridor observations (2026-12-28) ✅ P1 120979 passed (0 extra corridor observations, smoke OK); J5p 120980 queued after R
 
 The index audit (120974) found that J5's corridor domain is not j5b's: 1,728,670 of its 5,110,964 observations
 (33.8 %) come from the pilot_florida_gulf index on 904 Gulf / Caribbean / western-Atlantic tiles (zone Z+15_05 alone
@@ -3035,6 +3077,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-29 | 120979 / 120980 | P1 ✅: J5p corridor domain 3,382,294 observations in 6,533 tiles, 0 outside biogoship_global, all shared with j5b (j5b-only 27,493); sampling weight top 1 % / 10 % of tiles 2.4 % / 20.7 % (j5b 2.4 / 20.6); Florida 868,906 obs on 161 tiles; smoke: 3,378,987 + 868,897 anchors, share 0.5 / 0.5, step 3 recon 13.37, SMOKE OK. J5p 120980 after R. Loader fix (tile cache, oefm/tilecache.py) added for a CPU test (C1 build, C2 check + throughput) |
 | 2026-12-28 | 120974 / 120975 | Index audit ✅: J5 corridor domain 5,110,964 obs, 1,728,670 (33.8 %) not in biogoship_global, on 904 Gulf / Caribbean / W-Atlantic tiles (Z+15_05 935,727), 47.2 % of corridor sampling weight; top 10 % tiles 53.2 % (j5b 20.6 %); shared with j5b 3,382,294, only j5b 27,493. Florida 868,906 obs on 161 tiles. J5 "50/50" was ~50 % Florida + ~24 % Gulf pilot + ~26 % corridors -> L 120968 and N 120969 cancelled, replaced by J5p (training.domain_phases; Florida + j5b corridor obs, j5b stats) after R; T after J5p. Loader step 3 ✅ (96 CPUs): 8.1-8.3 seq/s per loader at 8 workers, 7.3-7.9 at 16 = same cap as 32 CPUs -> file system |
 | 2026-12-28 | 120972 / 120974 | Loader step 2 ✅ (32 CPUs, R training alongside): per loader 8.4-8.9 seq/s at 8 workers, 7.4-8.2 at 12, 7.8-7.9 at 16 -> total capped at ~32-34 seq/s = training demand; more workers do not help. Step 3 (96 CPUs) added to separate CPU from file system. Index audit rerun 120974 |
 | 2026-12-28 | 120973 / 120967 | Index audit 120973 failed: ModuleNotFoundError torch (default env oefm; TrainData imports torch) -> command now sets OEFM_ENV=oefm_gpu. R 120967 running: "physics reconstruction weight calibrated over 800 micro-batches: reconstruction 3.5945, physics 4.6986 -> scale 0.7650, weight 0.3 x scale = 0.2295" |

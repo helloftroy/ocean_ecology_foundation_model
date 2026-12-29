@@ -83,6 +83,17 @@ def tile_store(cfg: Config) -> str:
     return str(v)
 
 
+def tile_cache_path(cfg: Config) -> Path | None:
+    """The v3 training tile cache (oefm/tilecache.py): env OEFM_TILE_CACHE, else training.tile_cache, else None."""
+    v = os.environ.get("OEFM_TILE_CACHE") or (cfg.raw.get("training") or {}).get("tile_cache")
+    if not v:
+        return None
+    from .config import REPO_ROOT
+
+    p = Path(v)
+    return p if p.is_absolute() else REPO_ROOT / p
+
+
 def set_tile_store(cfg: Config, store: str | None) -> None:
     """Use `store` for this config object (a run's data.tile_store); None leaves it unchanged."""
     if store:
@@ -307,6 +318,81 @@ def _block_mean(a: np.ndarray, w: np.ndarray, k: int) -> tuple[np.ndarray, np.nd
         return np.where(den > 0, num / den, np.nan).astype("f4"), den
 
 
+# ----------------------------------------------------------------------------- v3 observation decoding
+def v3_store_attrs(z) -> dict:
+    """What decoding one stored tile needs from a v3 granule store's attributes (no training policy)."""
+    at = dict(z.attrs)
+    ri = at["variables"]["refl"]
+    return {"product": str(at["product"]), "scale": float(ri["scale"]), "offset": float(ri["offset"]),
+            "n": int(at["cells_per_side"]), "fill": int(at["fill_int16"]), "angle": float(at["angle_scale_deg"]),
+            "flag_meanings": list(at["flag_meanings"]), "flag_masks": [int(m) for m in at["flag_masks"]],
+            "tile_ids": list(at["tile_ids"]), "wavelength": np.asarray(z["wavelength"][:], dtype="f4")}
+
+
+def strict_bits(cfg: Config, product: str, meanings, masks) -> np.uint32:
+    """OR of the product policy's strict flags' masks."""
+    from .qcpolicy import policy
+
+    lut = dict(zip(meanings, masks))
+    strict = 0
+    for f in policy(cfg, product).strict_flags:
+        strict |= int(lut.get(f, 0)) & 0xFFFFFFFF
+    return np.uint32(strict)
+
+
+def v3_raw(z, a: dict, j) -> tuple:
+    """Stored codes of tile row(s) j at the stored resolution: reflectance int16 (refl_clean where stored,
+    fill where w_clean <= 0), w_clean float32, senz int16, flags_or uint32. j: an int or a sorted index array
+    (then every array has a leading row axis)."""
+    fill = a["fill"]
+    get = (lambda name: np.asarray(z[name][j])) if np.isscalar(j) else (lambda name: np.asarray(z[name].oindex[j]))
+    code = get("refl")
+    if "refl_clean" in z:
+        rc = get("refl_clean")
+        code = np.where(rc != fill, rc, code)
+    wc = get("w_clean").astype("f4", copy=False)
+    code = np.where(np.expand_dims(wc <= 0, -3), np.asarray(fill, code.dtype), code)
+    return code, wc, get("senz"), get("flags_or").astype(np.uint32, copy=False)
+
+
+def v3_decode(a: dict, code: np.ndarray, senz_code: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """int16 codes -> float32 reflectance (NaN = fill) and sensor zenith (deg, NaN = fill)."""
+    fill = a["fill"]
+    refl = np.where(code == fill, np.nan, code.astype("f4") * np.float32(a["scale"]) + np.float32(a["offset"]))
+    senz = np.where(senz_code == fill, np.nan, senz_code.astype("f4") * np.float32(a["angle"]))
+    return refl, senz
+
+
+def v3_to_1200m(a: dict, refl, wc, senz, flags) -> tuple:
+    """OLCI (n = 128): w_clean-weighted 4 x 4 block means (flags OR, zenith mean); others unchanged."""
+    n = a["n"]
+    if n == 32:
+        return refl, wc, senz, flags
+    k = n // 32
+    refl12, _ = _block_mean(refl, wc, k)
+    wv = wc.reshape(32, k, 32, k).sum(axis=(1, 3))
+    fl = flags.reshape(32, k, 32, k)
+    flags = np.bitwise_or.reduce(np.bitwise_or.reduce(fl, axis=3), axis=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)       # sub-cells outside the swath
+        senz = np.nanmean(senz.reshape(32, k, 32, k), axis=(1, 3)).astype("f4")
+    return refl12, wv, senz, flags
+
+
+def _v3_obs(cfg: Config, r, a: dict, anchor_t: float, refl, wc, senz, flags) -> dict[str, Any]:
+    wl = a["wavelength"]
+    valid = wc > 0
+    return {"product": r["product"], "family": r["family"], "time": float(r["t"]),
+            "dt_hours": (float(r["t"]) - anchor_t) / 3600.0, "wavelength": wl,
+            "is_pace": r["family"] == "PACE", "hidden": False,
+            "granule_key": r["granule_key"], "output_path": r["output_path"],
+            "flag_meanings": a["flag_meanings"], "flag_masks": a["flag_masks"],
+            "reflectance": refl, "valid": valid, "valid_weight": wc, "senz": senz, "flags": flags,
+            "strict": valid & ((flags & a["strict"]) == 0),
+            "band_weight": red_angle_weight(cfg, r["product"], wl[:, None, None], senz[None, :, :]),
+            "patch_hidden": np.zeros(senz.shape, bool)}
+
+
 # ----------------------------------------------------------------------------- data access
 class _Stores:
     """LRU cache of open per-granule tile stores (zipped Zarr)."""
@@ -406,6 +492,12 @@ class TileSequences:
                               "test_temporal": ("train", "test"), "test_geo": ("geo_test", "train")}[split]
             df = df[(df["g_label"] == want_g) & (df["t_label"] == want_t)]
         self.obs = df.sort_values(["tile_id", "t"]).reset_index(drop=True)
+        self.cache = None
+        if self.store == "v3" and tile_cache_path(cfg):
+            from .tilecache import TileCache
+
+            self.cache = TileCache(tile_cache_path(cfg), cfg)
+            self.obs = self.cache.attach(self.obs)
         self._by_tile = {k: g.index.to_numpy() for k, g in self.obs.groupby("tile_id", sort=False)}
         self._times = self.obs["t"].to_numpy()
         cand = self.obs if anchors == "all" else self.obs[self.obs["family"] == "PACE"]
@@ -477,72 +569,35 @@ class TileSequences:
     def _store_attrs(self, rel: str, z) -> dict:
         a = self._attrs.get(rel)
         if a is None:
-            at = dict(z.attrs)
-            from .qcpolicy import policy
-
-            pol = policy(self.cfg, at["product"])
-            lut = dict(zip(at["flag_meanings"], at["flag_masks"]))
-            strict = 0
-            for f in pol.strict_flags:
-                strict |= int(lut.get(f, 0)) & 0xFFFFFFFF
-            ri = at["variables"]["refl"]
-            a = {"scale": float(ri["scale"]), "offset": float(ri["offset"]), "n": int(at["cells_per_side"]),
-                 "fill": int(at["fill_int16"]), "angle": float(at["angle_scale_deg"]), "strict": np.uint32(strict),
-                 "flag_meanings": list(at["flag_meanings"]), "flag_masks": list(at["flag_masks"]),
-                 "tile_ids": list(at["tile_ids"]),
-                 "wavelength": np.asarray(z["wavelength"][:], dtype="f4")}
+            a = v3_store_attrs(z)
+            a["strict"] = strict_bits(self.cfg, a["product"], a["flag_meanings"], a["flag_masks"])
             self._attrs[rel] = a
             if len(self._attrs) > 1024:
                 self._attrs.pop(next(iter(self._attrs)))
         return a
 
     def _read_obs_v3(self, i: int, anchor_t: float) -> dict[str, Any]:
-        """One v3 tile observation in the v2 sample format (module docstring)."""
+        """One v3 tile observation in the v2 sample format (module docstring). From the tile cache
+        (oefm/tilecache.py) when the observation is in it (same arrays, one read), else the granule store."""
         r = self.obs.iloc[i]
         rel = r["output_path"]
+        if self.cache is not None and not self.include_300m and int(r["cache_file"]) >= 0:
+            a, refl, wc, senz, flags = self.cache.read(int(r["cache_file"]), int(r["cache_rec"]), int(r["cache_attrs"]))
+            return _v3_obs(self.cfg, r, a, anchor_t, refl, wc, senz, flags)
         z = self.stores.get(rel)
         a = self._store_attrs(rel, z)
-        j, n, fill = int(r["row"]), a["n"], a["fill"]
+        j = int(r["row"])
         if j >= len(a["tile_ids"]) or a["tile_ids"][j] != r["tile_id"]:
             raise RuntimeError(f"v3 index row {j} of {rel} is not tile {r['tile_id']} (store holds "
                                f"{len(a['tile_ids'])} tiles): stale index; run `python -m oefm index3` (prunes it)")
-
-        def dec(x):
-            return np.where(x == fill, np.nan, x.astype("f4") * np.float32(a["scale"]) + np.float32(a["offset"]))
-
-        refl = dec(np.asarray(z["refl"][j]))
-        if "refl_clean" in z:
-            rc = dec(np.asarray(z["refl_clean"][j]))
-            refl = np.where(np.isfinite(rc), rc, refl)
-        wc = np.asarray(z["w_clean"][j], dtype="f4")
-        refl[:, wc <= 0] = np.nan
-        sz = np.asarray(z["senz"][j])
-        senz = np.where(sz == fill, np.nan, sz.astype("f4") * np.float32(a["angle"]))
-        flags = np.asarray(z["flags_or"][j], dtype=np.uint32)
-        wl = a["wavelength"]
-        o = {"product": r["product"], "family": r["family"], "time": float(r["t"]),
-             "dt_hours": (float(r["t"]) - anchor_t) / 3600.0, "wavelength": wl,
-             "is_pace": r["family"] == "PACE", "hidden": False,
-             "granule_key": r["granule_key"], "output_path": rel,
-             "flag_meanings": a["flag_meanings"], "flag_masks": a["flag_masks"]}
-        if n != 32:                                       # OLCI: 300 m stored, 1.2 km built here
-            k = n // 32
-            if self.include_300m:
-                o["reflectance_300m"] = refl
-                o["valid_300m"] = wc > 0
-            refl12, _ = _block_mean(refl, wc, k)
-            wv = wc.reshape(32, k, 32, k).sum(axis=(1, 3))
-            fl = flags.reshape(32, k, 32, k)
-            flags = np.bitwise_or.reduce(np.bitwise_or.reduce(fl, axis=3), axis=1)
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", RuntimeWarning)       # sub-cells outside the swath
-                senz = np.nanmean(senz.reshape(32, k, 32, k), axis=(1, 3)).astype("f4")
-            refl, wc = refl12, wv
-        valid = wc > 0
-        o.update(reflectance=refl, valid=valid, valid_weight=wc, senz=senz, flags=flags,
-                 strict=valid & ((flags & a["strict"]) == 0),
-                 band_weight=red_angle_weight(self.cfg, r["product"], wl[:, None, None], senz[None, :, :]),
-                 patch_hidden=np.zeros(senz.shape, bool))
+        code, wc, sz, flags = v3_raw(z, a, j)
+        refl, senz = v3_decode(a, code, sz)
+        extra = {}
+        if a["n"] != 32 and self.include_300m:            # OLCI: 300 m stored, 1.2 km built here
+            extra = {"reflectance_300m": refl, "valid_300m": wc > 0}
+        refl, wc, senz, flags = v3_to_1200m(a, refl, wc, senz, flags)
+        o = _v3_obs(self.cfg, r, a, anchor_t, refl, wc, senz, flags)
+        o.update(extra)
         return o
 
     def _physics(self, tile_id: str, anchor_t: float) -> dict[str, Any] | None:
