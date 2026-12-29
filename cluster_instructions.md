@@ -1013,7 +1013,41 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## Loader fix, test: tile cache for J5p's observations (2026-12-29) ▶️ to run (CPU, alongside R)
+## Loader diagnosis D: what caps a loader at ~8.5 sequences/s? (2026-12-29) ▶️ to run (CPU, alongside R)
+
+Cache test (C1 120994 ✅, C2 121069 ✅): 64 shards, 7,250,344 observations (all of J5p's split 'all'), 451.9 GB
+(du 422G), 7.6-9.1 min per shard; 1,995 observations bit-identical (0 mismatches); a read takes 1.22 ms from the
+cache vs 72.64 ms from the stores. **But 4 concurrent loaders still give 8.2-8.8 sequences/s each with the cache
+(8.3-8.9 without)**. So the cap was never the file reads: at 1.2 ms x 16 observations a worker should make well over
+10 sequences/s, yet each gets ~1. Every earlier result fits a per-loader cap (8.4 / 8.0 / 7.8 at 8 / 12 / 16 workers;
+same with 96 CPUs). Suspects: the loader's main process (receiving ~100 shared-memory tensors per batch), or
+CPU-thread oversubscription in the workers (numpy / BLAS / torch threads, none are limited anywhere). One job:
+
+```bash
+git pull
+sbatch --account=191001-366746 --partition=gpu-a100-mig7 --gres=none --cpus-per-task=32 --mem=192G --time=48:00:00 \
+  --job-name=oefm_loader_diag --output=logs/%x_%j.out --wrap '
+export OEFM_ENV=/scratch/ptolemy/users/hmp278/envs/oefm_gpu OEFM_CONFIG=config/j5p_florida_biogoship.yaml; source cluster/env.sh
+export OEFM_TILE_CACHE=data/processed/global/tiles/v3/train_cache/j5p
+P="python scripts/loader_profile.py --override data.tile_store=v3 --domain mixed --batches 20"
+echo "== D1 single process with the cache + one loader alone at 1-16 workers"
+$P --mixed-only --n 150 --workers 1 2 4 8 16 --out data/runs/diag_d1.csv 2>/dev/null
+echo "== D2 one loader, 8 workers, no transfer to the main process"
+$P --throughput-only --workers 8 --light --out data/runs/diag_d2.csv 2>/dev/null | grep -e DataLoader -e CPUs
+echo "== D3 one loader, 1 thread per process"
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $P --throughput-only --workers 8 16 --out data/runs/diag_d3.csv 2>/dev/null | grep -e DataLoader -e CPUs
+echo "== D4 4 loaders at once, 8 workers, 1 thread per process"
+for r in 0 1 2 3; do
+  OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $P --throughput-only --workers 8 --seed $((3000 + r)) \
+    --out data/runs/diag_d4_r${r}.csv 2>/dev/null | grep DataLoader &
+done
+wait'
+```
+Paste back: the job id, then `cat logs/oefm_loader_diag_<id>.out` (about 100 lines with the cProfile table).
+Reading it: D1's single-process s/seq gives the worker cost; if one loader alone scales with workers past ~8.5 the
+cap comes from running 4 at once; D2 >> 8.5 = main-process transfer; D3 / D4 >> 8.5 = thread oversubscription.
+
+## Loader fix, test: tile cache for J5p's observations (2026-12-29) ✅ C1 120994, C2 121069: exact, 60x faster reads, no throughput gain
 
 Loader steps 2-3: 4 concurrent loaders cap at ~33 sequences/s with 32 or 96 CPUs; L1 put ~62 % of each read in
 zip-directory / group / array-metadata overhead (each of the ~16 observations of a sequence sits in a different
@@ -3077,6 +3111,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-29 | 120994 / 121069 | Tile cache C1 ✅ 64 shards, 7,250,344 observations, 451.9 GB (du 422G), 7.6-9.1 min per shard; C2 ✅ 1,995 observations bit-identical (0 mismatches), read 1.22 ms (cache) vs 72.64 ms (stores); 4 loaders x 8 workers: cache on 8.2 / 8.7 / 8.8 / 8.5, off 8.3 / 8.9 / 8.6 / 8.8 seq/s -> reads are not the cap; diagnosis D added (single process, worker scaling, no-transfer, 1 thread per process) |
 | 2026-12-29 | 120979 / 120980 | P1 ✅: J5p corridor domain 3,382,294 observations in 6,533 tiles, 0 outside biogoship_global, all shared with j5b (j5b-only 27,493); sampling weight top 1 % / 10 % of tiles 2.4 % / 20.7 % (j5b 2.4 / 20.6); Florida 868,906 obs on 161 tiles; smoke: 3,378,987 + 868,897 anchors, share 0.5 / 0.5, step 3 recon 13.37, SMOKE OK. J5p 120980 after R. Loader fix (tile cache, oefm/tilecache.py) added for a CPU test (C1 build, C2 check + throughput) |
 | 2026-12-28 | 120974 / 120975 | Index audit ✅: J5 corridor domain 5,110,964 obs, 1,728,670 (33.8 %) not in biogoship_global, on 904 Gulf / Caribbean / W-Atlantic tiles (Z+15_05 935,727), 47.2 % of corridor sampling weight; top 10 % tiles 53.2 % (j5b 20.6 %); shared with j5b 3,382,294, only j5b 27,493. Florida 868,906 obs on 161 tiles. J5 "50/50" was ~50 % Florida + ~24 % Gulf pilot + ~26 % corridors -> L 120968 and N 120969 cancelled, replaced by J5p (training.domain_phases; Florida + j5b corridor obs, j5b stats) after R; T after J5p. Loader step 3 ✅ (96 CPUs): 8.1-8.3 seq/s per loader at 8 workers, 7.3-7.9 at 16 = same cap as 32 CPUs -> file system |
 | 2026-12-28 | 120972 / 120974 | Loader step 2 ✅ (32 CPUs, R training alongside): per loader 8.4-8.9 seq/s at 8 workers, 7.4-8.2 at 12, 7.8-7.9 at 16 -> total capped at ~32-34 seq/s = training demand; more workers do not help. Step 3 (96 CPUs) added to separate CPU from file system. Index audit rerun 120974 |

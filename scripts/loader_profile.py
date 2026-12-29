@@ -146,15 +146,22 @@ def single(data, ks, label) -> dict:
     return row
 
 
-def throughput(data, ks, workers, batch, batches) -> float:
+def _collate_light(items):
+    """collate in the worker, return only the batch size: throughput without the worker -> main transfer."""
+    from oefm.model.data import collate
+
+    return {"B": collate(items)["B"]}
+
+
+def throughput(data, ks, workers, batch, batches, light=False) -> float:
     """Steady-state sequences/s: the first `workers` batches (built in parallel while the workers start, which
     inflated the first version of this measurement) are skipped, then `batches` batches are timed."""
     import torch
 
     from oefm.model.data import collate
 
-    dl = torch.utils.data.DataLoader(data, batch_size=batch, sampler=[int(k) for k in ks], collate_fn=collate,
-                                     num_workers=workers, prefetch_factor=4, persistent_workers=False)
+    dl = torch.utils.data.DataLoader(data, batch_size=batch, sampler=[int(k) for k in ks],
+                                     collate_fn=_collate_light if light else collate, num_workers=workers, prefetch_factor=4, persistent_workers=False)
     it = iter(dl)
     for _ in range(max(1, workers)):
         next(it)
@@ -186,9 +193,18 @@ def main(argv=None) -> None:
     ap.add_argument("--throughput-only", action="store_true",
                     help="skip the single-process passes; only DataLoader sequences/s (run 4 copies at once to mimic 4 ranks)")
     ap.add_argument("--domain", default="", help="throughput for this domain only (default: mixed and each domain)")
+    ap.add_argument("--light", action="store_true",
+                    help="DataLoader passes return only the batch size (no tensor transfer to the main process)")
+    ap.add_argument("--mixed-only", action="store_true", help="single-process passes: mixed only")
     ap.add_argument("--out", default="data/runs/loader_profile.csv")
     args = ap.parse_args(argv)
 
+    import torch
+
+    aff = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+    print(f"CPUs usable {aff} (os.cpu_count {os.cpu_count()}), torch threads {torch.get_num_threads()}, "
+          + ", ".join(f"{k}={os.environ.get(k, '-')}" for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+                                                              "OEFM_TILE_CACHE")), flush=True)
     patch()
     cfg, tcfg, data = build(args)
     dom = domains(data)
@@ -207,7 +223,8 @@ def main(argv=None) -> None:
 
     rng = np.random.default_rng(args.seed)
     rows, prof = [], None
-    for which in ([] if args.throughput_only else present + (["mixed"] if len(present) > 1 else [])):
+    singles = (["mixed"] if args.mixed_only and len(present) > 1 else present + (["mixed"] if len(present) > 1 else []))
+    for which in ([] if args.throughput_only else singles):
         ks = draw(data, dom, which, args.n, rng)
         data.seq.stores.c.clear()
         data.seq._attrs.clear()
@@ -238,9 +255,9 @@ def main(argv=None) -> None:
         for which in whiches:
             ks = draw(data, dom, which, args.batch * (args.batches + nw + 2), rng)
             t0 = time.perf_counter()
-            sps = throughput(data, ks, nw, args.batch, args.batches)
-            rows.append({"pass": f"dataloader_w{nw}", "domain": which, "seq_per_s": sps})
-            print(f"DataLoader {nw:>2} workers, {which:>10}: {sps:6.1f} sequences/s "
+            sps = throughput(data, ks, nw, args.batch, args.batches, light=args.light)
+            rows.append({"pass": f"dataloader_w{nw}", "domain": which, "seq_per_s": sps, "light": args.light})
+            print(f"DataLoader {nw:>2} workers{' light' if args.light else ''}, {which:>10}: {sps:6.1f} sequences/s "
                   f"({sps / nw:.2f} per worker; {time.perf_counter() - t0:.0f} s)", flush=True)
 
     out = Path(args.out)
