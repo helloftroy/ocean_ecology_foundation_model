@@ -1013,7 +1013,79 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## Loader diagnosis D: what caps a loader at ~8.5 sequences/s? (2026-12-29) ▶️ to run (CPU, alongside R)
+## R (j5br_A_s1) evaluation + loader rerun with the cache actually on (2026-12-30) ▶️ to submit
+
+R (120967) finished: 30,000 steps in 31.73 h, 33.69 sequences/s, loader wait 8.8 %, effective rank E1 139.75 (j5b 93.4,
+J5bT 76.9); SST reconstruction phys_rec 0.009-0.050 (z units) over the last 8 records. Same tests as J5bT: Bio-GO-SHIP
+embed of j5b, J5bT and R (with SST, without = nophys, MODIS-only), bench + diagnose variants, cruise bootstrap; Florida
+embed / probes / robust and G-fair. Key comparisons: R vs j5b (does SST as a masked channel cost Bio-GO-SHIP like
+J5bT's input did, -1.39?), R vs J5bT, R vs Granite, R@nophys vs j5b.
+
+Loader: D showed the cache was never used in training-style loading. TrainData reads OLCI at 300 m
+(include_300m=True), and the cache skipped every product in that case; fixed (only OLCI now comes from the stores,
+~17 % of observations). D's numbers are therefore all store reads: one loader alone scales 2.0 / 3.8 / 7.3 / 9.9 / 15.4
+sequences/s at 1 / 2 / 4 / 8 / 16 workers, 1 thread per process adds ~10-15 % (11.5 at 8, 16.7 at 16), the
+no-transfer test 11.8 (main process not the cap), 4 loaders at once ~8 each. L1 below repeats C2's on / off test.
+
+```bash
+git pull
+A=191001-366746; B="--account=$A --gres=none"
+python -c "import json; c=json.load(open('data/runs/j5br_A_s1/train_config.json'))['stage2']; print(c.get('physics'), c.get('phys_recon'), c.get('n_physics_vars'), c.get('physics_path'))"
+# Bio-GO-SHIP: embed (1g), then scoring (CPU)
+e=$(sbatch --parsable --account=$A --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="j5b_A_s1 j5bt_A_s1 j5br_A_s1",TAG=j5br,EXTRA="--batch 4 --pool-radii 1 5 --paces visible nophys modis" cluster/biogoship_embed.sbatch)
+d0=$(sbatch --parsable $B --dependency=afterok:$e --export=ALL,TAG=j5br,STEPS="paired split extended report diagnose" cluster/biogoship_bench.sbatch)
+ids=$d0
+for X in "--windows causal --diag-sst-weight 10" "--windows causal --diag-sst-weight 100" \
+         "--windows causal --diag-sst-weight 100 --diag-pace nophys" "--diag-years 2018 -" "--diag-pace modis"; do
+  ids="$ids:$(sbatch --parsable $B --dependency=afterok:$e --export=ALL,TAG=j5br,STEPS="diagnose",EXTRA="$X" cluster/biogoship_bench.sbatch)"
+done
+P=""
+for p in "j5br_A_s1_e1_pcs0+SSTw100_causal_w100~j5b_A_s1_e1_pcs0+SSTw100_causal_w100" \
+         "j5br_A_s1_e1_pcs0+SSTw100_causal_w100~j5bt_A_s1_e1_pcs0+SSTw100_causal_w100" \
+         "j5br_A_s1_e1_pcs0+SSTw100_causal_w100~granite_pcs0+SSTw10_causal_w10" \
+         "j5br_A_s1_e1r5_pcs0+SSTw100_causal_w100~granite_pcs0+SSTw10_causal_w10" \
+         "j5br_A_s1_e1_pcs0+SSTw100_causal_nophys_w100~j5b_A_s1_e1_pcs0+SSTw100_causal_w100" \
+         "j5br_A_s1_e1+SST_causal~j5b_A_s1_e1+SST_causal" "j5br_A_s1_e1+SST_causal~granite+SST_causal" \
+         "j5br_A_s1_e1_pcs0_causal~j5b_A_s1_e1_pcs0_causal"; do P="$P --pair $p"; done
+sbatch $B --partition=gpu-a100-mig7 --cpus-per-task=2 --mem=32G --time=48:00:00 --dependency=afterok:$ids \
+  --job-name=oefm_bgs_boot --output=logs/%x_%j.out \
+  --wrap "source cluster/env.sh && python scripts/bgs_boot.py $P --out data_biogoship/reports/bgs_boot_j5br.csv"
+# Florida: embed (1g), then probes / robust (CPU) and G-fair (CPU)
+f=$(sbatch --parsable --account=$A --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="j5b_A_s1 j5bt_A_s1 j5br_A_s1",TAG=stage2_j5br,EXTRA="--batch 4 --windows causal retro retro1 retro3 seasonal --pace visible drop nophys --steps embed" cluster/evaluate.sbatch)
+sbatch --account=$A --partition=gpu-a100-mig7 --gres=none --dependency=afterok:$f \
+  --export=ALL,RUNS="j5b_A_s1 j5bt_A_s1 j5br_A_s1",TAG=stage2_j5br,EXTRA="--windows causal retro retro1 retro3 seasonal --steps probes robust --robust rotate bootstrap spatial --with-paces nophys --extra-features data/eval_external/physics_v3.npz --concat j5b_A_s1/e1+physics/all j5bt_A_s1/e1+physics/all j5br_A_s1/e1+physics/all" cluster/evaluate.sbatch
+sbatch --account=$A --dependency=afterok:$f \
+  --export=ALL,EMB=stage2_j5br,SUFFIX=_tc,EXTRA="--sets j5b_A_s1/e1 j5bt_A_s1/e1 j5br_A_s1/e1 j5br_A_s1/e1:nophys --extras temperature --pairs j5br_A_s1/e1@causal~j5b_A_s1/e1@causal j5br_A_s1/e1@causal~j5bt_A_s1/e1@causal j5br_A_s1/e1:nophys@causal~j5b_A_s1/e1@causal" cluster/granite_fair.sbatch
+# L1. loader with the cache really on: 4 loaders x 8 workers, cache on / off, 1 thread per process (CPU, ~20 min)
+l1=$(sbatch --parsable $B --partition=gpu-a100-mig7 --cpus-per-task=32 --mem=192G --time=48:00:00 --job-name=oefm_loader_cache2 --output=logs/%x_%j.out --wrap '
+export OEFM_ENV=/scratch/ptolemy/users/hmp278/envs/oefm_gpu OEFM_CONFIG=config/j5p_florida_biogoship.yaml OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1; source cluster/env.sh
+TC=data/processed/global/tiles/v3/train_cache/j5p
+for CACHE in on off; do
+  if [ $CACHE = on ]; then export OEFM_TILE_CACHE=$TC; else unset OEFM_TILE_CACHE; fi
+  for r in 0 1 2 3; do
+    python scripts/loader_profile.py --override data.tile_store=v3 --throughput-only --domain mixed --workers 8 \
+      --batches 30 --seed $((4000 + r)) --out data/runs/loader_cache2_${CACHE}_r${r}.csv 2>/dev/null | sed "s/^/cache $CACHE: /" | grep DataLoader &
+  done
+  wait
+done')
+echo "BGS embed $e  bench $d0  Florida embed $f  L1 $l1"
+squeue -u $USER
+```
+Paste back: the physics line (expect `True True 2 .../j5t_florida_biogoship_sst/physics_daily.zarr`), the echo line,
+when L1 is done `cat logs/oefm_loader_cache2_<id>.out` (8 lines). Bring-back archive
+when the evaluation jobs finish:
+```bash
+B=data_biogoship/processed/regional/eval/benchmark_export
+tar czf bring_back_j5br.tgz logs/oefm_bgs_bench_<ids>.out logs/oefm_bgs_embed_<e>.out logs/oefm_eval_<ids>.out \
+  logs/oefm_bgs_boot_<id>.out logs/oefm_granite_fair_<id>.out logs/oefm_train_120967.out \
+  data_biogoship/runs/eval_j5br/biogoship_*.csv data_biogoship/runs/eval_j5br/qc_*.npz data_biogoship/reports/bgs_boot_j5br.csv \
+  data/runs/eval_stage2_j5br/*.csv data/runs/granite_fair_stage2_j5br_tc/*.csv data/runs/j5br_A_s1/train_config.json \
+  $B/eval_*/per_cruise.csv $B/eval_*/partition.csv
+```
+
+## Loader diagnosis D: what caps a loader at ~8.5 sequences/s? (2026-12-29) ✅ 121070: the cache was never used (include_300m bypass bug, fixed)
 
 Cache test (C1 120994 ✅, C2 121069 ✅): 64 shards, 7,250,344 observations (all of J5p's split 'all'), 451.9 GB
 (du 422G), 7.6-9.1 min per shard; 1,995 observations bit-identical (0 mismatches); a read takes 1.22 ms from the
@@ -3111,6 +3183,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-30 | 121070 / 120967 | Loader diagnosis D ✅ but invalid for the cache: TrainData reads OLCI at 300 m (include_300m=True) and the cache skipped every product then -> C2 / D throughputs were store reads; fixed (only OLCI from stores). Store-read numbers: single process 0.541 / 0.450 s/seq; one loader 2.0 / 3.8 / 7.3 / 9.9 / 15.4 seq/s at 1 / 2 / 4 / 8 / 16 workers; no-transfer 11.8 at 8; 1 thread 11.5 (8) / 16.7 (16); 4 loaders x 8 workers, 1 thread 8.1 / 7.8 / 8.2 / 7.5. R ✅ 30,000 steps, 31.73 h, 33.69 seq/s, wait 8.8 %, mem 26.84 GB, last loss 0.8473 (recon 0.8452, phys_rec 0.0092), effective rank E1 139.75; follow-on 120971 cancelled itself. R evaluation + loader rerun L1 added |
 | 2026-12-29 | 120994 / 121069 | Tile cache C1 ✅ 64 shards, 7,250,344 observations, 451.9 GB (du 422G), 7.6-9.1 min per shard; C2 ✅ 1,995 observations bit-identical (0 mismatches), read 1.22 ms (cache) vs 72.64 ms (stores); 4 loaders x 8 workers: cache on 8.2 / 8.7 / 8.8 / 8.5, off 8.3 / 8.9 / 8.6 / 8.8 seq/s -> reads are not the cap; diagnosis D added (single process, worker scaling, no-transfer, 1 thread per process) |
 | 2026-12-29 | 120979 / 120980 | P1 ✅: J5p corridor domain 3,382,294 observations in 6,533 tiles, 0 outside biogoship_global, all shared with j5b (j5b-only 27,493); sampling weight top 1 % / 10 % of tiles 2.4 % / 20.7 % (j5b 2.4 / 20.6); Florida 868,906 obs on 161 tiles; smoke: 3,378,987 + 868,897 anchors, share 0.5 / 0.5, step 3 recon 13.37, SMOKE OK. J5p 120980 after R. Loader fix (tile cache, oefm/tilecache.py) added for a CPU test (C1 build, C2 check + throughput) |
 | 2026-12-28 | 120974 / 120975 | Index audit ✅: J5 corridor domain 5,110,964 obs, 1,728,670 (33.8 %) not in biogoship_global, on 904 Gulf / Caribbean / W-Atlantic tiles (Z+15_05 935,727), 47.2 % of corridor sampling weight; top 10 % tiles 53.2 % (j5b 20.6 %); shared with j5b 3,382,294, only j5b 27,493. Florida 868,906 obs on 161 tiles. J5 "50/50" was ~50 % Florida + ~24 % Gulf pilot + ~26 % corridors -> L 120968 and N 120969 cancelled, replaced by J5p (training.domain_phases; Florida + j5b corridor obs, j5b stats) after R; T after J5p. Loader step 3 ✅ (96 CPUs): 8.1-8.3 seq/s per loader at 8 workers, 7.3-7.9 at 16 = same cap as 32 CPUs -> file system |

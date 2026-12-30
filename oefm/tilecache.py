@@ -11,8 +11,9 @@ Records hold exactly what `TileSequences._read_obs_v3` computes before building 
 - 32-cell products (MODIS, VIIRS, PACE): the stored int16 codes after the training-mask merge
   (refl_clean where stored, fill where w_clean <= 0), w_clean float32, senz int16, flags_or uint32;
   decoded at read time with the same expression -> bit-identical arrays.
-- OLCI (300 m stored): the 1.2 km float32 result (block means, flags OR, zenith mean). include_300m
-  (evaluation) bypasses the cache.
+- OLCI (300 m stored): the 1.2 km float32 result (block means, flags OR, zenith mean). With include_300m
+  (TrainData and evaluation read OLCI at 300 m) OLCI is read from the stores; every other product from the cache.
+  (Before 2026-12-30 include_300m bypassed the cache for every product, so the C2 / D throughput tests never used it.)
 Per granule attributes (wavelengths, scale/offset/fill, flag names/masks) are kept once per distinct set; the
 training policy's strict bits are recomputed from the config at load time.
 
@@ -217,6 +218,10 @@ class TileCache:
         (log or _log)(f"tile cache {self.root}: {int(hit.sum()):,} of {len(obs):,} observations cached "
                       f"({hit.mean() if len(obs) else 0:.1%})")
         return obs
+
+    def coded(self, f: int) -> bool:
+        """32-cell product (stored codes). False = OLCI 1.2 km floats, which cannot serve include_300m (training)."""
+        return self.files[f][2]
 
     def read(self, f: int, rec: int, ai: int):
         from .loader import v3_decode

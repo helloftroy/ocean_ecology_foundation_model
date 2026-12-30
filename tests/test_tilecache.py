@@ -144,9 +144,15 @@ class TestTileCache(unittest.TestCase):
                 for k in ("product", "time", "dt_hours", "flag_meanings", "flag_masks", "output_path"):
                     self.assertEqual(o1[k], o2[k])
                 self.assertEqual(o1["reflectance"].shape[-1], 32)
-            seq.include_300m = True                                 # evaluation path bypasses the cache
+            seq.include_300m = True               # training / evaluation: OLCI 300 m from the stores, the rest cached
+            seq.cache = tc
             o = seq._read_obs_v3(2, 1e9)
             self.assertEqual(o["reflectance_300m"].shape, (11, 128, 128))
+            with mock.patch.object(L._Stores, "get", side_effect=AssertionError("store read")):
+                o = seq._read_obs_v3(0, 1e9)              # MODIS: served by the cache, no store access
+                self.assertNotIn("reflectance_300m", o)
+                with self.assertRaises(AssertionError):
+                    seq._read_obs_v3(3, 1e9)               # OLCI: needs the store
 
 
 if __name__ == "__main__":

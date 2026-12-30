@@ -581,8 +581,9 @@ class TileSequences:
         (oefm/tilecache.py) when the observation is in it (same arrays, one read), else the granule store."""
         r = self.obs.iloc[i]
         rel = r["output_path"]
-        if self.cache is not None and not self.include_300m and int(r["cache_file"]) >= 0:
-            a, refl, wc, senz, flags = self.cache.read(int(r["cache_file"]), int(r["cache_rec"]), int(r["cache_attrs"]))
+        cf = int(r["cache_file"]) if self.cache is not None else -1
+        if cf >= 0 and (not self.include_300m or self.cache.coded(cf)):   # OLCI 300 m (training, evaluation): stores
+            a, refl, wc, senz, flags = self.cache.read(cf, int(r["cache_rec"]), int(r["cache_attrs"]))
             return _v3_obs(self.cfg, r, a, anchor_t, refl, wc, senz, flags)
         z = self.stores.get(rel)
         a = self._store_attrs(rel, z)
