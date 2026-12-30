@@ -1013,7 +1013,7 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## R (j5br_A_s1) evaluation + loader rerun with the cache actually on (2026-12-30) ▶️ to submit
+## R (j5br_A_s1) evaluation + loader rerun with the cache actually on (2026-12-30) ▶️ submitted: BGS embed 121079 ✅, bench 121080, Florida embed 121087; L1 121090 ✅ (cache 2.5x: 14.0-14.7 vs 5.7-5.8 seq/s per loader)
 
 R (120967) finished: 30,000 steps in 31.73 h, 33.69 sequences/s, loader wait 8.8 %, effective rank E1 139.75 (j5b 93.4,
 J5bT 76.9); SST reconstruction phys_rec 0.009-0.050 (z units) over the last 8 records. Same tests as J5bT: Bio-GO-SHIP
@@ -3183,6 +3183,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-30 | 121079-121090 | R evaluation submitted (BGS embed 121079 ✅, bench 121080, Florida embed 121087); physics line True True 2 .../j5t_florida_biogoship_sst/physics_daily.zarr. BGS embed effective rank E1 causal visible / nophys: j5b 93.3 / 93.3, J5bT 80.3 / 77.1, R 137.9 / 136.8. L1 ✅ (4 loaders x 8 workers, 1 thread, J5p training on the file system): cache on 14.7 / 14.6 / 14.0 / 14.3 seq/s, off 5.8 / 5.8 / 5.7 / 5.8 -> cache 2.5x, ~57 seq/s total vs ~23 |
 | 2026-12-30 | 121070 / 120967 | Loader diagnosis D ✅ but invalid for the cache: TrainData reads OLCI at 300 m (include_300m=True) and the cache skipped every product then -> C2 / D throughputs were store reads; fixed (only OLCI from stores). Store-read numbers: single process 0.541 / 0.450 s/seq; one loader 2.0 / 3.8 / 7.3 / 9.9 / 15.4 seq/s at 1 / 2 / 4 / 8 / 16 workers; no-transfer 11.8 at 8; 1 thread 11.5 (8) / 16.7 (16); 4 loaders x 8 workers, 1 thread 8.1 / 7.8 / 8.2 / 7.5. R ✅ 30,000 steps, 31.73 h, 33.69 seq/s, wait 8.8 %, mem 26.84 GB, last loss 0.8473 (recon 0.8452, phys_rec 0.0092), effective rank E1 139.75; follow-on 120971 cancelled itself. R evaluation + loader rerun L1 added |
 | 2026-12-29 | 120994 / 121069 | Tile cache C1 ✅ 64 shards, 7,250,344 observations, 451.9 GB (du 422G), 7.6-9.1 min per shard; C2 ✅ 1,995 observations bit-identical (0 mismatches), read 1.22 ms (cache) vs 72.64 ms (stores); 4 loaders x 8 workers: cache on 8.2 / 8.7 / 8.8 / 8.5, off 8.3 / 8.9 / 8.6 / 8.8 seq/s -> reads are not the cap; diagnosis D added (single process, worker scaling, no-transfer, 1 thread per process) |
 | 2026-12-29 | 120979 / 120980 | P1 ✅: J5p corridor domain 3,382,294 observations in 6,533 tiles, 0 outside biogoship_global, all shared with j5b (j5b-only 27,493); sampling weight top 1 % / 10 % of tiles 2.4 % / 20.7 % (j5b 2.4 / 20.6); Florida 868,906 obs on 161 tiles; smoke: 3,378,987 + 868,897 anchors, share 0.5 / 0.5, step 3 recon 13.37, SMOKE OK. J5p 120980 after R. Loader fix (tile cache, oefm/tilecache.py) added for a CPU test (C1 build, C2 check + throughput) |
