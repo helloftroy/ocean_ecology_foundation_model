@@ -153,6 +153,10 @@ class TestTileCache(unittest.TestCase):
                 self.assertNotIn("reflectance_300m", o)
                 with self.assertRaises(AssertionError):
                     seq._read_obs_v3(3, 1e9)               # OLCI: needs the store
+            for f in Path(d).glob("shard_*/olcia_*_f.bin"):   # OLCI .bin deleted: OLCI not cached, rest still is
+                f.unlink()
+            ob2 = TileCache(Path(d), self.cfg).attach(self.obs, log=lambda m: None)
+            self.assertEqual((ob2["cache_file"] >= 0).tolist(), [True, True, False, False, True])
 
 
 if __name__ == "__main__":

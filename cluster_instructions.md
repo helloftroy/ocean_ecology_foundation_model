@@ -1013,6 +1013,31 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
+## Cache cleanup + T on the cache (2026-12-31) ▶️ to run
+
+**Why.** OLCI's cache files (~66 GB) are never read in training or evaluation (both read OLCI at 300 m from the
+stores), so delete them. A deleted product's .bin now counts as "not cached" (read from the stores), so nothing
+breaks (tests/test_tilecache.py). T (120970, PD) gets the cache only by resubmitting: Slurm fixes a job's
+environment at submit time, and adding `tile_cache` to config/j5b_biogoship_only.yaml would also change every
+other job that reads that config. The samples are bit-identical (C2: 0 mismatches), so T stays comparable with
+R and j5b; it only waits less for data. J5p (120980, running) is not touched.
+
+```bash
+git pull
+CA=data/processed/global/tiles/v3/train_cache/j5p
+ls $CA/shard_000/; du -ch $CA/shard_*/olci*_f.bin | tail -1      # expect ~66G
+rm $CA/shard_*/olci*_f.bin
+du -sh $CA                                                         # expect ~386G
+# T: same command as before + OEFM_TILE_CACHE, after J5p
+scancel 120970
+A=191001-366746; PHYS=$PWD/data/processed/global/tiles/v3/physics/j5t_florida_biogoship_sst/physics_daily.zarr
+t=$(sbatch --parsable --account=$A --dependency=afterany:120980 \
+  --export=ALL,OEFM_TILE_CACHE=$PWD/$CA,OEFM_CONFIG=config/j5b_biogoship_only.yaml,OEFM_PHYSICS_PATH=$PHYS,ARM=A,NAME=j5btg_A_s1,OVERRIDES="data.tile_store=v3 stage2.physics=true stage2.phys_recon=true stage2.physics_input=false",CHAIN=1 cluster/train.sbatch)
+echo "T $t"; squeue -u $USER
+```
+Paste back: the two `du` lines and the echo line. When T starts, `grep "tile cache" logs/oefm_train_<T>.out`
+should report nearly all of T's observations cached except OLCI (~17 %).
+
 ## R (j5br_A_s1) evaluation + loader rerun with the cache actually on (2026-12-30) ▶️ submitted: BGS embed 121079 ✅, bench 121080, Florida embed 121087; L1 121090 ✅ (cache 2.5x: 14.0-14.7 vs 5.7-5.8 seq/s per loader)
 
 R (120967) finished: 30,000 steps in 31.73 h, 33.69 sequences/s, loader wait 8.8 %, effective rank E1 139.75 (j5b 93.4,
@@ -3183,6 +3208,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2026-12-31 | (to run) | Cache cleanup: delete OLCI .bin files (~66 GB, never read; a missing .bin now counts as not cached). T 120970 cancelled and resubmitted with OEFM_TILE_CACHE after J5p (identical samples, less data wait). R eval: 121081-121084, 121087, 121089 done; 121078/80/85/88 running, 121086 PD |
 | 2026-12-30 | 121079-121090 | R evaluation submitted (BGS embed 121079 ✅, bench 121080, Florida embed 121087); physics line True True 2 .../j5t_florida_biogoship_sst/physics_daily.zarr. BGS embed effective rank E1 causal visible / nophys: j5b 93.3 / 93.3, J5bT 80.3 / 77.1, R 137.9 / 136.8. L1 ✅ (4 loaders x 8 workers, 1 thread, J5p training on the file system): cache on 14.7 / 14.6 / 14.0 / 14.3 seq/s, off 5.8 / 5.8 / 5.7 / 5.8 -> cache 2.5x, ~57 seq/s total vs ~23 |
 | 2026-12-30 | 121070 / 120967 | Loader diagnosis D ✅ but invalid for the cache: TrainData reads OLCI at 300 m (include_300m=True) and the cache skipped every product then -> C2 / D throughputs were store reads; fixed (only OLCI from stores). Store-read numbers: single process 0.541 / 0.450 s/seq; one loader 2.0 / 3.8 / 7.3 / 9.9 / 15.4 seq/s at 1 / 2 / 4 / 8 / 16 workers; no-transfer 11.8 at 8; 1 thread 11.5 (8) / 16.7 (16); 4 loaders x 8 workers, 1 thread 8.1 / 7.8 / 8.2 / 7.5. R ✅ 30,000 steps, 31.73 h, 33.69 seq/s, wait 8.8 %, mem 26.84 GB, last loss 0.8473 (recon 0.8452, phys_rec 0.0092), effective rank E1 139.75; follow-on 120971 cancelled itself. R evaluation + loader rerun L1 added |
 | 2026-12-29 | 120994 / 121069 | Tile cache C1 ✅ 64 shards, 7,250,344 observations, 451.9 GB (du 422G), 7.6-9.1 min per shard; C2 ✅ 1,995 observations bit-identical (0 mismatches), read 1.22 ms (cache) vs 72.64 ms (stores); 4 loaders x 8 workers: cache on 8.2 / 8.7 / 8.8 / 8.5, off 8.3 / 8.9 / 8.6 / 8.8 seq/s -> reads are not the cap; diagnosis D added (single process, worker scaling, no-transfer, 1 thread per process) |

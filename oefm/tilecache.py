@@ -21,6 +21,8 @@ Layout: <cache>/shard_<k>/{meta.json, index.npz, <product>_<bands>_<c|f>.bin}. S
 (md5 of the store path), so an array job builds them independently; a shard is written to shard_<k>.tmp and
 renamed when complete (a rerun skips finished shards). Observations missing from the cache are read from
 the granule stores as before, so a cache built for one config serves any config.
+A product's .bin files may be deleted (2026-12-31: OLCI, never read in training since include_300m reads it at
+300 m from the stores); their observations then count as not cached and are read from the stores.
 
 Use: env OEFM_TILE_CACHE=<cache dir> (or training.tile_cache). Build / check:
     python -m oefm.tilecache build --out DIR --shard K --shards N     (OEFM_CONFIG selects the observations)
@@ -211,6 +213,8 @@ class TileCache:
         key = np.where(gid >= 0, (gid << ROW_BITS) | obs["row"].to_numpy().astype("i8"), -1)
         pos = self.key_index.get_indexer(key)
         hit = (pos >= 0) & (gid >= 0)
+        present = np.array([f[0].exists() for f in self.files], bool)   # a deleted .bin (e.g. OLCI) = not cached
+        hit &= present[np.where(hit, self.file_of[pos], 0)] if len(present) else False
         obs = obs.copy()
         obs["cache_file"] = np.where(hit, self.file_of[pos], -1)
         obs["cache_rec"] = np.where(hit, self.rec_of[pos], -1)
