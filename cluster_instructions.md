@@ -1030,6 +1030,13 @@ J5T / J5bT / S3: SST) or only a target (N: PISCES nutrients; T: SST).
   per hidden coarse cell; new code, tests/test_phys_recon.py). R's anchor-day SST is reconstructed almost perfectly
   (phys_rec 0.009-0.050), so the task is easy; history targets make E1 carry the last 1-3 months of temperature,
   which drives community composition. One change vs R.
+**Pre-registered Bio-GO-SHIP probes (decided 2027-01-01, before RP / RH / T / J5p results):** main = plain E1, all
+dimensions, no SST feature (`<run>_e1_pcs0_causal`; R 15.12, Granite 14.55, j5b 11.72); secondary = E1 all dimensions +
+unpenalised SST spline (`<run>_e1_pcs0+SSTw100_causal_w100`; R 13.40, Granite 13.97, j5b 16.49). Every model is
+bootstrapped against Granite and j5b under both; no per-model best probe is reported as a headline any more.
+**RH settings are provisional:** the SST diagnostic (`sd`) decides whether RH also gets a harder SST task (more
+whole-sequence SST dropout, or more hidden cells) before it starts; RH is pending until ~Jan 3, so it can be
+cancelled and resubmitted without losing queue time.
 Both on the cache (~30 h each expected). Queue: T (121122, running) -> RP -> RH; the smoke test (CPU) checks both first.
 
 ```bash
@@ -1037,19 +1044,23 @@ git pull
 A=191001-366746; B="--account=$A --gres=none"; G=/scratch/ptolemy/users/hmp278/envs/oefm_gpu
 PHYS=$PWD/data/processed/global/tiles/v3/physics/j5t_florida_biogoship_sst/physics_daily.zarr
 TC=$PWD/data/processed/global/tiles/v3/train_cache/j5p
-# 1. extra bootstraps: R's best probe (E1 alone) and T's (T pairs wait for T's bench)
-P=""
-for p in "j5br_A_s1_e1_causal~j5b_A_s1_e1_pcs0+SSTw100_causal_w100" "j5br_A_s1_e1_causal~granite_pcs0+SSTw10_causal_w10" \
-         "j5br_A_s1_e1_causal~j5bt_A_s1_e1_pcs0+SSTw100_causal_w100" "j5br_A_s1_e1_causal~granite_causal" \
-         "j5br_A_s1_e1_pcs0_causal_modis~granite_pcs0_causal_modis" "j5br_A_s1_e1_causal_2018-~j5b_A_s1_e1+SST_causal_2018-"; do P="$P --pair $p"; done
-rb=$(sbatch --parsable $B --partition=gpu-a100-mig7 --cpus-per-task=2 --mem=32G --time=48:00:00 --job-name=oefm_bgs_boot --output=logs/%x_%j.out \
-  --wrap "source cluster/env.sh && python scripts/bgs_boot.py $P --out data_biogoship/reports/bgs_boot_j5br_best.csv")
-P=""
-for p in "j5btg_A_s1_e1_causal~j5b_A_s1_e1_pcs0+SSTw100_causal_w100" "j5btg_A_s1_e1_causal~granite_pcs0+SSTw10_causal_w10" \
-         "j5btg_A_s1_e1_causal~j5br_A_s1_e1_causal" "j5btg_A_s1_e1_causal~j5b_A_s1_e1_causal"; do P="$P --pair $p"; done
-tb=$(sbatch --parsable $B --partition=gpu-a100-mig7 --cpus-per-task=2 --mem=32G --time=48:00:00 --job-name=oefm_bgs_boot --output=logs/%x_%j.out \
-  --dependency=afterok:121139:121140:121141:121142:121143:121144 \
-  --wrap "source cluster/env.sh && python scripts/bgs_boot.py $P --out data_biogoship/reports/bgs_boot_j5btg_best.csv")
+# 1. pre-registered probes (2027-01-01), bootstrapped for every model against Granite and j5b:
+#    main = plain E1, all dimensions (pcs 0, no SST feature); secondary = E1 all dimensions + unpenalised SST spline (w 100)
+pre() {  # $1 = run name -> the four pre-registered pairs
+  for q in "pcs0_causal" "pcs0+SSTw100_causal_w100"; do
+    printf -- ' --pair %s' "$1_e1_${q}~granite_${q}"
+    [ "$1" != j5b_A_s1 ] && printf -- ' --pair %s' "$1_e1_${q}~j5b_A_s1_e1_${q}"
+  done; }
+BOOT="$B --partition=gpu-a100-mig7 --cpus-per-task=2 --mem=32G --time=48:00:00 --job-name=oefm_bgs_boot --output=logs/%x_%j.out"
+rb=$(sbatch --parsable $BOOT --wrap "source cluster/env.sh && python scripts/bgs_boot.py $(pre j5br_A_s1) $(pre j5bt_A_s1) $(pre j5b_A_s1) --out data_biogoship/reports/bgs_boot_prereg_j5br.csv")
+pb=$(sbatch --parsable $BOOT --dependency=afterok:121129:121130:121131:121132:121133 \
+  --wrap "source cluster/env.sh && python scripts/bgs_boot.py $(pre j5p_A_s1) $(pre j5_A_s1) --out data_biogoship/reports/bgs_boot_prereg_j5p.csv")
+tb=$(sbatch --parsable $BOOT --dependency=afterok:121139:121140:121141:121142:121143:121144 \
+  --wrap "source cluster/env.sh && python scripts/bgs_boot.py $(pre j5btg_A_s1) $(pre j5br_A_s1) --out data_biogoship/reports/bgs_boot_prereg_j5btg.csv")
+# 1b. SST task difficulty for R (CPU, ~1-3 h): SST input present (half the cells hidden) vs dropped, train vs held-out tiles
+sd=$(sbatch --parsable $B --partition=gpu-a100-mig7 --cpus-per-task=32 --mem=160G --time=48:00:00 --job-name=oefm_sst_diag --output=logs/%x_%j.out \
+  --wrap "export OEFM_ENV=$G OEFM_TILE_CACHE=$TC OEFM_PHYSICS_PATH=$PHYS OEFM_CONFIG=config/j5p_florida_biogoship.yaml; source cluster/env.sh; \
+  python scripts/phys_recon_diag.py --runs j5br_A_s1 --splits train test_geo --batches 25 --batch 8 --threads 32 --out data/runs/phys_recon_diag_r.csv")
 # 2. smoke test (CPU): 3 steps of RP and RH, on the cache
 SM="python -m oefm.model.train --arm A --benchmark 3 --override data.tile_store=v3 optim.per_gpu_batch=2 optim.effective_batch=2 data.num_workers=2 stage2.physics=true stage2.phys_recon=true stage2.physics_dropout=0.5 stage2.phys_recon_calib_steps=2"
 s=$(sbatch --parsable $B --partition=gpu-a100-mig7 --cpus-per-task=16 --mem=96G --time=48:00:00 --job-name=oefm_smoke --output=logs/%x_%j.out --wrap "export OEFM_ENV=$G OEFM_TILE_CACHE=$TC OEFM_PHYSICS_PATH=$PHYS; source cluster/env.sh; set -e; \
@@ -1062,19 +1073,19 @@ rp=$(OVERRIDES="data.tile_store=v3 stage2.physics=true stage2.phys_recon=true st
 rh=$(OVERRIDES="data.tile_store=v3 stage2.physics=true stage2.phys_recon=true stage2.physics_dropout=0.5 stage2.phys_recon_summaries=[anchor,mean30,mean90,trend30]" \
   sbatch --parsable --account=$A --dependency=afterok:$s,afterany:$rp \
   --export=ALL,OEFM_TILE_CACHE=$TC,OEFM_CONFIG=config/j5b_biogoship_only.yaml,OEFM_PHYSICS_PATH=$PHYS,ARM=A,NAME=j5brh_A_s1,CHAIN=1 cluster/train.sbatch)
-echo "R best boot $rb  T best boot $tb  smoke $s  RP $rp  RH $rh"; squeue -u $USER
+echo "prereg boots R $rb J5p $pb T $tb  SST diag $sd  smoke $s  RP $rp  RH $rh"; squeue -u $USER
 ```
 Paste back: the echo line; `tail -4 logs/oefm_smoke_<s>.out` (expect SMOKE OK; look for the "tile cache ... cached" and
 "physics reconstruction weight calibrated" lines with `grep -E "tile cache|calibrated" logs/oefm_smoke_<s>.out`). If the
 smoke test fails, RP and RH stay PD (cancel and wait for the fix; T is unaffected).
 
-**Bring back J5p** (when 121128-121137 and the R bootstrap `rb` are done):
+**Bring back J5p** (when 121128-121137 and the bootstraps `rb`, `pb` are done):
 ```bash
 X=data_biogoship/processed/regional/eval/benchmark_export
 tar czf bring_back_j5p.tgz --ignore-failed-read logs/oefm_bgs_embed_121128.out logs/oefm_bgs_bench_1211{29,30,31,32,33}.out \
-  logs/oefm_bgs_boot_121134.out logs/oefm_bgs_boot_<rb>.out logs/oefm_eval_12113{5,6}.out logs/oefm_granite_fair_121137.out \
+  logs/oefm_bgs_boot_121134.out logs/oefm_bgs_boot_<rb>.out logs/oefm_bgs_boot_<pb>.out logs/oefm_sst_diag_<sd>.out data/runs/phys_recon_diag_r.csv logs/oefm_eval_12113{5,6}.out logs/oefm_granite_fair_121137.out \
   logs/oefm_train_120980.out data_biogoship/runs/eval_j5p/biogoship_*.csv data_biogoship/runs/eval_j5p/qc_*.npz \
-  data_biogoship/reports/bgs_boot_j5p.csv data_biogoship/reports/bgs_boot_j5br_best.csv data/runs/eval_stage2_j5p/*.csv \
+  data_biogoship/reports/bgs_boot_j5p.csv data_biogoship/reports/bgs_boot_prereg_j5br.csv data_biogoship/reports/bgs_boot_prereg_j5p.csv data/runs/eval_stage2_j5p/*.csv \
   data/runs/granite_fair_stage2_j5p_tc/*.csv data/runs/j5p_A_s1/train_config.json $X/eval_*/per_cruise.csv $X/eval_*/partition.csv
 ```
 **Bring back T** (when 121138-121148 and `tb` are done; T may have a follow-on train log if it ran past 48 h):
@@ -1083,10 +1094,10 @@ X=data_biogoship/processed/regional/eval/benchmark_export
 tar czf bring_back_j5btg.tgz --ignore-failed-read logs/oefm_bgs_embed_121138.out logs/oefm_bgs_bench_1211{39,40,41,42,43,44}.out \
   logs/oefm_bgs_boot_121145.out logs/oefm_bgs_boot_<tb>.out logs/oefm_eval_1211{46,47}.out logs/oefm_granite_fair_121148.out \
   logs/oefm_train_121122.out data_biogoship/runs/eval_j5btg/biogoship_*.csv data_biogoship/runs/eval_j5btg/qc_*.npz \
-  data_biogoship/reports/bgs_boot_j5btg.csv data_biogoship/reports/bgs_boot_j5btg_best.csv data/runs/eval_stage2_j5btg/*.csv \
+  data_biogoship/reports/bgs_boot_j5btg.csv data_biogoship/reports/bgs_boot_prereg_j5btg.csv data/runs/eval_stage2_j5btg/*.csv \
   data/runs/granite_fair_stage2_j5btg_tc/*.csv data/runs/j5btg_A_s1/train_config.json $X/eval_*/per_cruise.csv $X/eval_*/partition.csv
 ```
-Replace `<rb>` / `<tb>` with the IDs from the echo line. Check a job's state first with `sacct -j <id> -X -o JobID,State`.
+Replace `<rb>` / `<pb>` / `<sd>` / `<tb>` with the IDs from the echo line. Check a job's state first with `sacct -j <id> -X -o JobID,State`.
 
 ## J5p evaluation (now) + T evaluation (queued after T 121122) (2027-01-01) ▶️ submitted: J5p 121128-121137, T 121138-121148 (see the section above for bring-back)
 
