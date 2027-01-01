@@ -1013,7 +1013,81 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## Cache cleanup + T on the cache (2026-12-31) ▶️ to run
+## J5p evaluation (now) + T evaluation (queued after T 121122) (2027-01-01) ▶️ to run
+
+J5p (120980) finished; T runs as 121122 on the cache (OLCI .bin deleted, T resubmitted 2026-12-31). Same tests as R.
+- **J5p** (tag j5p; runs J5 j5_A_s1, j5b j5b_A_s1, J5p j5p_A_s1). Key: J5p vs j5b on Bio-GO-SHIP = the cost of adding
+  Florida with exactly j5b's corridor observations and statistics; J5p vs J5 on Florida = does dropping the Gulf pilot
+  observations from the corridor domain cost Florida? No SST in these runs, so no nophys views.
+- **T** (tag j5btg; runs j5b, J5bT, R, T): waits for 121122 (afterok: if T times out and chains, these are cancelled
+  and I'll re-issue them). Key: T vs j5b (does SST as a target only help without the input cost?), T vs R, T vs J5bT,
+  T vs Granite, T@nophys vs j5b.
+
+```bash
+git pull
+A=191001-366746; B="--account=$A --gres=none"
+tail -25 logs/oefm_train_120980.out
+# ---------- J5p ----------
+e=$(sbatch --parsable --account=$A --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="j5_A_s1 j5b_A_s1 j5p_A_s1",TAG=j5p,EXTRA="--batch 4 --pool-radii 1 5 --paces visible modis" cluster/biogoship_embed.sbatch)
+ids=$(sbatch --parsable $B --dependency=afterok:$e --export=ALL,TAG=j5p,STEPS="paired split extended report diagnose" cluster/biogoship_bench.sbatch)
+for X in "--windows causal --diag-sst-weight 10" "--windows causal --diag-sst-weight 100" "--diag-years 2018 -" "--diag-pace modis"; do
+  ids="$ids:$(sbatch --parsable $B --dependency=afterok:$e --export=ALL,TAG=j5p,STEPS="diagnose",EXTRA="$X" cluster/biogoship_bench.sbatch)"
+done
+P=""
+for p in "j5p_A_s1_e1_pcs0+SSTw100_causal_w100~j5b_A_s1_e1_pcs0+SSTw100_causal_w100" \
+         "j5p_A_s1_e1_pcs0+SSTw100_causal_w100~j5_A_s1_e1_pcs0+SSTw100_causal_w100" \
+         "j5p_A_s1_e1_pcs0+SSTw100_causal_w100~granite_pcs0+SSTw10_causal_w10" \
+         "j5p_A_s1_e1+SST_causal~j5b_A_s1_e1+SST_causal" "j5p_A_s1_e1+SST_causal~j5_A_s1_e1+SST_causal" \
+         "j5p_A_s1_e1+SST_causal~granite+SST_causal" "j5p_A_s1_e1_pcs0_causal~j5b_A_s1_e1_pcs0_causal"; do P="$P --pair $p"; done
+pb=$(sbatch --parsable $B --partition=gpu-a100-mig7 --cpus-per-task=2 --mem=32G --time=48:00:00 --dependency=afterok:$ids \
+  --job-name=oefm_bgs_boot --output=logs/%x_%j.out \
+  --wrap "source cluster/env.sh && python scripts/bgs_boot.py $P --out data_biogoship/reports/bgs_boot_j5p.csv")
+f=$(sbatch --parsable --account=$A --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 \
+  --export=ALL,RUNS="j5_A_s1 j5b_A_s1 j5p_A_s1",TAG=stage2_j5p,EXTRA="--batch 4 --windows causal retro retro1 retro3 seasonal --pace visible drop --steps embed" cluster/evaluate.sbatch)
+fp=$(sbatch --parsable --account=$A --partition=gpu-a100-mig7 --gres=none --dependency=afterok:$f \
+  --export=ALL,RUNS="j5_A_s1 j5b_A_s1 j5p_A_s1",TAG=stage2_j5p,EXTRA="--windows causal retro retro1 retro3 seasonal --steps probes robust --robust rotate bootstrap spatial --extra-features data/eval_external/physics_v3.npz --concat j5_A_s1/e1+physics/all j5b_A_s1/e1+physics/all j5p_A_s1/e1+physics/all" cluster/evaluate.sbatch)
+fg=$(sbatch --parsable --account=$A --dependency=afterok:$f \
+  --export=ALL,EMB=stage2_j5p,SUFFIX=_tc,EXTRA="--sets j5_A_s1/e1 j5b_A_s1/e1 j5p_A_s1/e1 --extras temperature --pairs j5p_A_s1/e1@causal~j5_A_s1/e1@causal j5p_A_s1/e1@causal~j5b_A_s1/e1@causal" cluster/granite_fair.sbatch)
+echo "J5p: BGS embed $e  bench+diag $ids  boot $pb  |  Florida embed $f  probes $fp  G-fair $fg"
+# ---------- T (after 121122) ----------
+R4="j5b_A_s1 j5bt_A_s1 j5br_A_s1 j5btg_A_s1"
+te=$(sbatch --parsable --account=$A --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 --dependency=afterok:121122 \
+  --export=ALL,RUNS="$R4",TAG=j5btg,EXTRA="--batch 4 --pool-radii 1 5 --paces visible nophys modis" cluster/biogoship_embed.sbatch)
+tids=$(sbatch --parsable $B --dependency=afterok:$te --export=ALL,TAG=j5btg,STEPS="paired split extended report diagnose" cluster/biogoship_bench.sbatch)
+for X in "--windows causal --diag-sst-weight 10" "--windows causal --diag-sst-weight 100" \
+         "--windows causal --diag-sst-weight 100 --diag-pace nophys" "--diag-years 2018 -" "--diag-pace modis"; do
+  tids="$tids:$(sbatch --parsable $B --dependency=afterok:$te --export=ALL,TAG=j5btg,STEPS="diagnose",EXTRA="$X" cluster/biogoship_bench.sbatch)"
+done
+P=""
+for p in "j5btg_A_s1_e1_pcs0+SSTw100_causal_w100~j5b_A_s1_e1_pcs0+SSTw100_causal_w100" \
+         "j5btg_A_s1_e1_pcs0+SSTw100_causal_w100~j5br_A_s1_e1_pcs0+SSTw100_causal_w100" \
+         "j5btg_A_s1_e1_pcs0+SSTw100_causal_w100~j5bt_A_s1_e1_pcs0+SSTw100_causal_w100" \
+         "j5btg_A_s1_e1_pcs0+SSTw100_causal_w100~granite_pcs0+SSTw10_causal_w10" \
+         "j5btg_A_s1_e1_pcs0+SSTw100_causal_nophys_w100~j5b_A_s1_e1_pcs0+SSTw100_causal_w100" \
+         "j5btg_A_s1_e1+SST_causal~j5b_A_s1_e1+SST_causal" "j5btg_A_s1_e1+SST_causal~granite+SST_causal" \
+         "j5btg_A_s1_e1_pcs0_causal~j5b_A_s1_e1_pcs0_causal"; do P="$P --pair $p"; done
+tb=$(sbatch --parsable $B --partition=gpu-a100-mig7 --cpus-per-task=2 --mem=32G --time=48:00:00 --dependency=afterok:$tids \
+  --job-name=oefm_bgs_boot --output=logs/%x_%j.out \
+  --wrap "source cluster/env.sh && python scripts/bgs_boot.py $P --out data_biogoship/reports/bgs_boot_j5btg.csv")
+tf=$(sbatch --parsable --account=$A --partition=gpu-a100-mig7 --gres=gpu:a100_1g.10gb:1 --dependency=afterok:121122 \
+  --export=ALL,RUNS="$R4",TAG=stage2_j5btg,EXTRA="--batch 4 --windows causal retro retro1 retro3 seasonal --pace visible drop nophys --steps embed" cluster/evaluate.sbatch)
+tp=$(sbatch --parsable --account=$A --partition=gpu-a100-mig7 --gres=none --dependency=afterok:$tf \
+  --export=ALL,RUNS="$R4",TAG=stage2_j5btg,EXTRA="--windows causal retro retro1 retro3 seasonal --steps probes robust --robust rotate bootstrap spatial --with-paces nophys --extra-features data/eval_external/physics_v3.npz --concat j5b_A_s1/e1+physics/all j5bt_A_s1/e1+physics/all j5br_A_s1/e1+physics/all j5btg_A_s1/e1+physics/all" cluster/evaluate.sbatch)
+tg=$(sbatch --parsable --account=$A --dependency=afterok:$tf \
+  --export=ALL,EMB=stage2_j5btg,SUFFIX=_tc,EXTRA="--sets j5b_A_s1/e1 j5bt_A_s1/e1 j5br_A_s1/e1 j5btg_A_s1/e1 j5btg_A_s1/e1:nophys --extras temperature --pairs j5btg_A_s1/e1@causal~j5b_A_s1/e1@causal j5btg_A_s1/e1@causal~j5br_A_s1/e1@causal j5btg_A_s1/e1:nophys@causal~j5b_A_s1/e1@causal" cluster/granite_fair.sbatch)
+echo "T: BGS embed $te  bench+diag $tids  boot $tb  |  Florida embed $tf  probes $tp  G-fair $tg"
+squeue -u $USER
+```
+Paste back: the `tail -25` of J5p's log, the two echo lines. When T starts embedding, check its physics line:
+`python -c "import json; c=json.load(open('data/runs/j5btg_A_s1/train_config.json'))['stage2']; print(c.get('physics'), c.get('phys_recon'), c.get('physics_input'), c.get('physics_path'))"`
+(expect `True True False .../physics_daily.zarr`).
+
+Bring-back archives (same file list as R's, with the tag swapped): `bring_back_j5p.tgz` (tag j5p / stage2_j5p /
+granite_fair_stage2_j5p_tc, train log 120980, data/runs/j5p_A_s1/train_config.json) and later `bring_back_j5btg.tgz`
+(tag j5btg, train log 121122, j5btg_A_s1).
+
+## Cache cleanup + T on the cache (2026-12-31) ✅ OLCI .bin deleted; T resubmitted as 121122 (running; 120970 cancelled)
 
 **Why.** OLCI's cache files (~66 GB) are never read in training or evaluation (both read OLCI at 300 m from the
 stores), so delete them. A deleted product's .bin now counts as "not cached" (read from the stores), so nothing
@@ -3208,6 +3282,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2027-01-01 | 120980 ✅, 121122 | J5p finished; T resubmitted on the cache as 121122 (running). J5p evaluation (tag j5p) to run now; T evaluation (tag j5btg) queued afterok:121122 |
 | 2026-12-31 | (to run) | Cache cleanup: delete OLCI .bin files (~66 GB, never read; a missing .bin now counts as not cached). T 120970 cancelled and resubmitted with OEFM_TILE_CACHE after J5p (identical samples, less data wait). R eval: 121081-121084, 121087, 121089 done; 121078/80/85/88 running, 121086 PD |
 | 2026-12-30 | 121079-121090 | R evaluation submitted (BGS embed 121079 ✅, bench 121080, Florida embed 121087); physics line True True 2 .../j5t_florida_biogoship_sst/physics_daily.zarr. BGS embed effective rank E1 causal visible / nophys: j5b 93.3 / 93.3, J5bT 80.3 / 77.1, R 137.9 / 136.8. L1 ✅ (4 loaders x 8 workers, 1 thread, J5p training on the file system): cache on 14.7 / 14.6 / 14.0 / 14.3 seq/s, off 5.8 / 5.8 / 5.7 / 5.8 -> cache 2.5x, ~57 seq/s total vs ~23 |
 | 2026-12-30 | 121070 / 120967 | Loader diagnosis D ✅ but invalid for the cache: TrainData reads OLCI at 300 m (include_300m=True) and the cache skipped every product then -> C2 / D throughputs were store reads; fixed (only OLCI from stores). Store-read numbers: single process 0.541 / 0.450 s/seq; one loader 2.0 / 3.8 / 7.3 / 9.9 / 15.4 seq/s at 1 / 2 / 4 / 8 / 16 workers; no-transfer 11.8 at 8; 1 thread 11.5 (8) / 16.7 (16); 4 loaders x 8 workers, 1 thread 8.1 / 7.8 / 8.2 / 7.5. R ✅ 30,000 steps, 31.73 h, 33.69 seq/s, wait 8.8 %, mem 26.84 GB, last loss 0.8473 (recon 0.8452, phys_rec 0.0092), effective rank E1 139.75; follow-on 120971 cancelled itself. R evaluation + loader rerun L1 added |
