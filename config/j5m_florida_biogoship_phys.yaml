@@ -1,0 +1,26 @@
+# J5M physics cube (2027-01-01): SST plus the physics that showed promise in F1 (Florida, downstream), for masked
+# physics channels on the best of RP / RH later: wind (CCMP), sea level (ADT, SLA, geostrophic flow; CMEMS) and
+# mixed-layer depth (GLORYS, model). Same tiles, windows and day span as J5T (Florida + Bio-GO-SHIP corridors,
+# 2011-06 on); SST stays variable 0 so stage2.phys_recon_vars [0] still means SST. Built from raw files only:
+#   MUR global (data/raw/mur_sst + _extra), CCMP global (ccmp_wind + _extra, 2011-2017 via scripts/physics_fetch.py
+#   ccmp), CMEMS / GLORYS Florida subsets + corridor blocks (<product>_extra, scripts/physics_fetch.py cmems).
+#   python -m oefm physics --raw-products mur_sst ccmp_wind cmems_sealevel glorys_mld
+extends: j5t_florida_biogoship_sst.yaml
+phase: j5m_florida_biogoship_phys
+processing:
+  physics:
+    coarse_cells: 4
+    context_tiles: 1
+    subsamples: 6
+    variables:
+      - {name: sst,        products: [mur_sst],        candidates: [analysed_sst]}
+      - {name: sst_error,  products: [mur_sst],        candidates: [analysis_error]}
+      - {name: wind_u,     products: [ccmp_wind],      candidates: [uwnd, u]}
+      - {name: wind_v,     products: [ccmp_wind],      candidates: [vwnd, v]}
+      - {name: wind_speed, products: [ccmp_wind],      candidates: [ws, w]}
+      - {name: adt,        products: [cmems_sealevel], candidates: [adt]}
+      - {name: sla,        products: [cmems_sealevel], candidates: [sla]}
+      - {name: geo_u,      products: [cmems_sealevel], candidates: [ugos]}
+      - {name: geo_v,      products: [cmems_sealevel], candidates: [vgos]}
+      - {name: mld,        products: [glorys_mld],     candidates: [mlotst], origin: model, transform: log}
+    static: []

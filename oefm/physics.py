@@ -257,7 +257,7 @@ def raw_files(cfg: Config, product: str, day0, day1) -> list[str]:
     out, seen = [], set()
     files = [f for d in (product, f"{product}_extra") for f in sorted((cfg.data_root / "raw" / d).rglob("*.nc*"))]
     for f in files:
-        if f.name in seen or f.name.endswith(".part"):
+        if f.name in seen or f.name.endswith(".part") or ".part." in f.name:
             continue
         seen.add(f.name)
         m = re.match(r"(\d{8})", f.name)

@@ -1013,7 +1013,40 @@ in-situ line), the D4 output. Copy back `data_biogoship/runs/eval_j5pool/biogosh
 Notes: MUR covers 2017-11-03 to 2026-11-11 (3,290 days); D2 found no SST for the 389 points from 2011-2017,
 so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles. Pooling is clipped at the 38.4 km tile edge.
 
-## Next trainings RP + RH, extra bootstraps, bring-back for J5p and T (2027-01-01) ▶️ to run
+## Physics data for masked channels: wind, sea level, MLD on the corridors (2027-01-01) ▶️ to run
+
+Your decision (2027-01-01): prepare wind, sea level and MLD now; masked-physics runs on the best of RP / RH later
+(order wind -> sea level -> MLD; keep sea level for the open ocean). On disk: CCMP wind global from 2017-11; CMEMS sea
+level and GLORYS MLD only for Florida. The cube needs every corridor region and window (with the 90-day lead) from
+2011-06 on. scripts/physics_fetch.py (new; resumable, no manifest, so it runs beside anything):
+- `cmems --product cmems_sealevel | glorys_mld`: Copernicus Marine subsets per (month, 20 x 20 degree block touched by
+  an active region box + 1 degree), reprocessed dataset first, then interim / near-real-time. ~1,665 requests each
+  (planned locally), ~20 GB sea level (adt, sla, ugos, vgos), ~12 GB MLD as float32. -> data/raw/<product>_extra
+- `ccmp`: global daily CCMP files for the physics days before 2017-11 (~35 MB each) -> data/raw/ccmp_wind_extra
+Then the cube (config/j5m_florida_biogoship_phys.yaml: sst, sst_error, wind u / v / speed, adt, sla, geo u / v,
+mld; SST stays variable 0) is built from the raw files once all three finish. Nothing trains on it yet.
+
+```bash
+git pull
+A=191001-366746
+S="--account=$A --partition=service --cpus-per-task=2 --mem=8G --time=48:00:00 --output=logs/%x_%j.out"
+F="source cluster/env.sh; export OEFM_CONFIG=config/j5m_florida_biogoship_phys.yaml"
+sl=$(sbatch --parsable $S --job-name=oefm_fetch_sl --wrap "$F; python scripts/physics_fetch.py cmems --product cmems_sealevel --dry-run && python scripts/physics_fetch.py cmems --product cmems_sealevel; du -sh data/raw/cmems_sealevel_extra")
+ml=$(sbatch --parsable $S --job-name=oefm_fetch_mld --wrap "$F; python scripts/physics_fetch.py cmems --product glorys_mld --dry-run && python scripts/physics_fetch.py cmems --product glorys_mld; du -sh data/raw/glorys_mld_extra")
+cw=$(sbatch --parsable $S --job-name=oefm_fetch_ccmp --wrap "$F; python scripts/physics_fetch.py ccmp --dry-run && python scripts/physics_fetch.py ccmp; du -sh data/raw/ccmp_wind_extra")
+# the cube, after all three (CPU; few workers: each holds one global MUR day, ~5 GB)
+pc=$(RAW_PRODUCTS="mur_sst ccmp_wind cmems_sealevel glorys_mld" sbatch --parsable --account=$A --gres=none --dependency=afterok:$sl:$ml:$cw \
+  --export=ALL,OEFM_CONFIG=config/j5m_florida_biogoship_phys.yaml,STEPS=physics,WORKERS=6 cluster/prep.sbatch)
+echo "fetch sea level $sl  MLD $ml  CCMP $cw  cube $pc"
+```
+Paste back: the echo line; after ~10 min `head -20 logs/oefm_fetch_sl_<sl>.out logs/oefm_fetch_mld_<ml>.out
+logs/oefm_fetch_ccmp_<cw>.out` (the datasets found with their date ranges, the request counts, "to download by year").
+Things to watch: a dataset line "not usable" (catalogue ID changed; MLD's interim ID is a guess and may be skipped),
+"month-days not covered", and repeated "failed" lines (credentials or quota). If a job hits 48 h, resubmit the same
+line (finished files are skipped); the cube job then needs a new dependency. When the cube is built: `tail -15
+logs/oefm_prep_<pc>.out` (days with data per variable).
+
+## Next trainings RP + RH, extra bootstraps, bring-back for J5p and T (2027-01-01) ▶️ submitted: prereg boots R 121149, J5p 121150, T 121151; SST diag 121152; smoke 121153; RP 121154; RH 121155
 
 Submitted 2027-01-01 (block below): J5p BGS embed 121128, bench + diagnose 121129-121133, bootstrap 121134, Florida embed
 121135, probes 121136, G-fair 121137. T BGS embed 121138, bench + diagnose 121139-121144, bootstrap 121145, Florida embed
@@ -1083,7 +1116,7 @@ smoke test fails, RP and RH stay PD (cancel and wait for the fix; T is unaffecte
 ```bash
 X=data_biogoship/processed/regional/eval/benchmark_export
 tar czf bring_back_j5p.tgz --ignore-failed-read logs/oefm_bgs_embed_121128.out logs/oefm_bgs_bench_1211{29,30,31,32,33}.out \
-  logs/oefm_bgs_boot_121134.out logs/oefm_bgs_boot_<rb>.out logs/oefm_bgs_boot_<pb>.out logs/oefm_sst_diag_<sd>.out data/runs/phys_recon_diag_r.csv logs/oefm_eval_12113{5,6}.out logs/oefm_granite_fair_121137.out \
+  logs/oefm_bgs_boot_121134.out logs/oefm_bgs_boot_121149.out logs/oefm_bgs_boot_121150.out logs/oefm_sst_diag_121152.out data/runs/phys_recon_diag_r.csv logs/oefm_eval_12113{5,6}.out logs/oefm_granite_fair_121137.out \
   logs/oefm_train_120980.out data_biogoship/runs/eval_j5p/biogoship_*.csv data_biogoship/runs/eval_j5p/qc_*.npz \
   data_biogoship/reports/bgs_boot_j5p.csv data_biogoship/reports/bgs_boot_prereg_j5br.csv data_biogoship/reports/bgs_boot_prereg_j5p.csv data/runs/eval_stage2_j5p/*.csv \
   data/runs/granite_fair_stage2_j5p_tc/*.csv data/runs/j5p_A_s1/train_config.json $X/eval_*/per_cruise.csv $X/eval_*/partition.csv
@@ -1092,12 +1125,12 @@ tar czf bring_back_j5p.tgz --ignore-failed-read logs/oefm_bgs_embed_121128.out l
 ```bash
 X=data_biogoship/processed/regional/eval/benchmark_export
 tar czf bring_back_j5btg.tgz --ignore-failed-read logs/oefm_bgs_embed_121138.out logs/oefm_bgs_bench_1211{39,40,41,42,43,44}.out \
-  logs/oefm_bgs_boot_121145.out logs/oefm_bgs_boot_<tb>.out logs/oefm_eval_1211{46,47}.out logs/oefm_granite_fair_121148.out \
+  logs/oefm_bgs_boot_121145.out logs/oefm_bgs_boot_121151.out logs/oefm_eval_1211{46,47}.out logs/oefm_granite_fair_121148.out \
   logs/oefm_train_121122.out data_biogoship/runs/eval_j5btg/biogoship_*.csv data_biogoship/runs/eval_j5btg/qc_*.npz \
   data_biogoship/reports/bgs_boot_j5btg.csv data_biogoship/reports/bgs_boot_prereg_j5btg.csv data/runs/eval_stage2_j5btg/*.csv \
   data/runs/granite_fair_stage2_j5btg_tc/*.csv data/runs/j5btg_A_s1/train_config.json $X/eval_*/per_cruise.csv $X/eval_*/partition.csv
 ```
-Replace `<rb>` / `<pb>` / `<sd>` / `<tb>` with the IDs from the echo line. Check a job's state first with `sacct -j <id> -X -o JobID,State`.
+(IDs filled in: rb 121149, pb 121150, tb 121151, sd 121152.) Check a job's state first with `sacct -j <id> -X -o JobID,State`.
 
 ## J5p evaluation (now) + T evaluation (queued after T 121122) (2027-01-01) ▶️ submitted: J5p 121128-121137, T 121138-121148 (see the section above for bring-back)
 
@@ -3384,6 +3417,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2027-01-01 | 121149-121155 | Submitted: pre-registered bootstraps R 121149 / J5p 121150 / T 121151, SST diagnostic 121152, smoke 121153, RP 121154 (after T), RH 121155 (after RP). Next: physics downloads (sea level, MLD, CCMP 2011-2017; scripts/physics_fetch.py) and the J5M cube (config/j5m_florida_biogoship_phys.yaml) |
 | 2027-01-01 | 121128-121148 | J5p evaluation (121128-121137) and T evaluation (121138-121148, after 121122) submitted. Next: extra bootstraps (R / T E1-alone probe), smoke, RP j5pr_A_s1 (R recipe on J5p data) after T, RH j5brh_A_s1 (R + SST history targets, new phys_recon_summaries) after RP; bring-back tar commands for J5p / T |
 | 2027-01-01 | 121079-121089 ✅ | R evaluation analysed: Florida eDNA 0.330 (= S3, best), Bio-GO-SHIP best 15.13 (E1 alone; J5bT 15.10, Granite 14.81, j5b 16.49); R w100 - j5b -3.09 [-4.74, -1.19]. R E1-alone bootstrap added to the J5p / T block. J5p 120980 ✅ 45.12 h, rank 101.37 |
 | 2027-01-01 | 120980 ✅, 121122 | J5p finished; T resubmitted on the cache as 121122 (running). J5p evaluation (tag j5p) to run now; T evaluation (tag j5btg) queued afterok:121122 |
