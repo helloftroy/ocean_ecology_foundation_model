@@ -1015,6 +1015,11 @@ so those cruises drop out of the common tiles and every D3 row is on 2018+ tiles
 
 ## J5p evaluation (now) + T evaluation (queued after T 121122) (2027-01-01) ▶️ to run
 
+R's evaluation is back (RESULTS.md, "R (j5br_A_s1) evaluation"): Florida eDNA 0.330 = S3 (best; R - J5bT +0.011 to +0.028,
+R - j5b +0.038 to +0.048); Bio-GO-SHIP best probe is E1 alone 15.13 (J5bT 15.10, Granite 14.81, j5b 16.49), while j5b's
+best probe (SST w 100) drops R to 13.40. The block below therefore also bootstraps R's E1-alone probe (job rb), and T's.
+J5p trained 45.12 h (no cache), 23.68 seq/s, wait 21.2 %, rank 101.37.
+
 J5p (120980) finished; T runs as 121122 on the cache (OLCI .bin deleted, T resubmitted 2026-12-31). Same tests as R.
 - **J5p** (tag j5p; runs J5 j5_A_s1, j5b j5b_A_s1, J5p j5p_A_s1). Key: J5p vs j5b on Bio-GO-SHIP = the cost of adding
   Florida with exactly j5b's corridor observations and statistics; J5p vs J5 on Florida = does dropping the Gulf pilot
@@ -1049,6 +1054,15 @@ fp=$(sbatch --parsable --account=$A --partition=gpu-a100-mig7 --gres=none --depe
   --export=ALL,RUNS="j5_A_s1 j5b_A_s1 j5p_A_s1",TAG=stage2_j5p,EXTRA="--windows causal retro retro1 retro3 seasonal --steps probes robust --robust rotate bootstrap spatial --extra-features data/eval_external/physics_v3.npz --concat j5_A_s1/e1+physics/all j5b_A_s1/e1+physics/all j5p_A_s1/e1+physics/all" cluster/evaluate.sbatch)
 fg=$(sbatch --parsable --account=$A --dependency=afterok:$f \
   --export=ALL,EMB=stage2_j5p,SUFFIX=_tc,EXTRA="--sets j5_A_s1/e1 j5b_A_s1/e1 j5p_A_s1/e1 --extras temperature --pairs j5p_A_s1/e1@causal~j5_A_s1/e1@causal j5p_A_s1/e1@causal~j5b_A_s1/e1@causal" cluster/granite_fair.sbatch)
+# R's best probe is E1 alone (no SST feature); bootstrap it against the best of j5b / J5bT / Granite (CPU, now)
+P=""
+for p in "j5br_A_s1_e1_causal~j5b_A_s1_e1_pcs0+SSTw100_causal_w100" "j5br_A_s1_e1_causal~granite_pcs0+SSTw10_causal_w10" \
+         "j5br_A_s1_e1_causal~j5bt_A_s1_e1_pcs0+SSTw100_causal_w100" "j5br_A_s1_e1_causal~granite_causal" \
+         "j5br_A_s1_e1_pcs0_causal_modis~granite_pcs0_causal_modis" "j5br_A_s1_e1_causal_2018-~j5b_A_s1_e1+SST_causal_2018-"; do P="$P --pair $p"; done
+rb=$(sbatch --parsable $B --partition=gpu-a100-mig7 --cpus-per-task=2 --mem=32G --time=48:00:00 \
+  --job-name=oefm_bgs_boot --output=logs/%x_%j.out \
+  --wrap "source cluster/env.sh && python scripts/bgs_boot.py $P --out data_biogoship/reports/bgs_boot_j5br_best.csv")
+echo "R best-probe bootstrap $rb"
 echo "J5p: BGS embed $e  bench+diag $ids  boot $pb  |  Florida embed $f  probes $fp  G-fair $fg"
 # ---------- T (after 121122) ----------
 R4="j5b_A_s1 j5bt_A_s1 j5br_A_s1 j5btg_A_s1"
@@ -1066,7 +1080,9 @@ for p in "j5btg_A_s1_e1_pcs0+SSTw100_causal_w100~j5b_A_s1_e1_pcs0+SSTw100_causal
          "j5btg_A_s1_e1_pcs0+SSTw100_causal_w100~granite_pcs0+SSTw10_causal_w10" \
          "j5btg_A_s1_e1_pcs0+SSTw100_causal_nophys_w100~j5b_A_s1_e1_pcs0+SSTw100_causal_w100" \
          "j5btg_A_s1_e1+SST_causal~j5b_A_s1_e1+SST_causal" "j5btg_A_s1_e1+SST_causal~granite+SST_causal" \
-         "j5btg_A_s1_e1_pcs0_causal~j5b_A_s1_e1_pcs0_causal"; do P="$P --pair $p"; done
+         "j5btg_A_s1_e1_pcs0_causal~j5b_A_s1_e1_pcs0_causal" \
+         "j5btg_A_s1_e1_causal~j5b_A_s1_e1_pcs0+SSTw100_causal_w100" "j5btg_A_s1_e1_causal~granite_pcs0+SSTw10_causal_w10" \
+         "j5btg_A_s1_e1_causal~j5br_A_s1_e1_causal"; do P="$P --pair $p"; done
 tb=$(sbatch --parsable $B --partition=gpu-a100-mig7 --cpus-per-task=2 --mem=32G --time=48:00:00 --dependency=afterok:$tids \
   --job-name=oefm_bgs_boot --output=logs/%x_%j.out \
   --wrap "source cluster/env.sh && python scripts/bgs_boot.py $P --out data_biogoship/reports/bgs_boot_j5btg.csv")
@@ -1112,7 +1128,7 @@ echo "T $t"; squeue -u $USER
 Paste back: the two `du` lines and the echo line. When T starts, `grep "tile cache" logs/oefm_train_<T>.out`
 should report nearly all of T's observations cached except OLCI (~17 %).
 
-## R (j5br_A_s1) evaluation + loader rerun with the cache actually on (2026-12-30) ▶️ submitted: BGS embed 121079 ✅, bench 121080, Florida embed 121087; L1 121090 ✅ (cache 2.5x: 14.0-14.7 vs 5.7-5.8 seq/s per loader)
+## R (j5br_A_s1) evaluation + loader rerun with the cache actually on (2026-12-30) ✅ brought back and analysed (RESULTS.md): BGS embed 121079, bench 121080, diagnose 121081-121085, boot 121086, Florida 121087 / 121088, G-fair 121089; L1 121090 ✅ (cache 2.5x: 14.0-14.7 vs 5.7-5.8 seq/s per loader)
 
 R (120967) finished: 30,000 steps in 31.73 h, 33.69 sequences/s, loader wait 8.8 %, effective rank E1 139.75 (j5b 93.4,
 J5bT 76.9); SST reconstruction phys_rec 0.009-0.050 (z units) over the last 8 records. Same tests as J5bT: Bio-GO-SHIP
@@ -3282,6 +3298,7 @@ Newest first. Add a line when something notable happens.
 
 | Date | Job | What happened |
 |---|---|---|
+| 2027-01-01 | 121079-121089 ✅ | R evaluation analysed: Florida eDNA 0.330 (= S3, best), Bio-GO-SHIP best 15.13 (E1 alone; J5bT 15.10, Granite 14.81, j5b 16.49); R w100 - j5b -3.09 [-4.74, -1.19]. R E1-alone bootstrap added to the J5p / T block. J5p 120980 ✅ 45.12 h, rank 101.37 |
 | 2027-01-01 | 120980 ✅, 121122 | J5p finished; T resubmitted on the cache as 121122 (running). J5p evaluation (tag j5p) to run now; T evaluation (tag j5btg) queued afterok:121122 |
 | 2026-12-31 | (to run) | Cache cleanup: delete OLCI .bin files (~66 GB, never read; a missing .bin now counts as not cached). T 120970 cancelled and resubmitted with OEFM_TILE_CACHE after J5p (identical samples, less data wait). R eval: 121081-121084, 121087, 121089 done; 121078/80/85/88 running, 121086 PD |
 | 2026-12-30 | 121079-121090 | R evaluation submitted (BGS embed 121079 ✅, bench 121080, Florida embed 121087); physics line True True 2 .../j5t_florida_biogoship_sst/physics_daily.zarr. BGS embed effective rank E1 causal visible / nophys: j5b 93.3 / 93.3, J5bT 80.3 / 77.1, R 137.9 / 136.8. L1 ✅ (4 loaders x 8 workers, 1 thread, J5p training on the file system): cache on 14.7 / 14.6 / 14.0 / 14.3 seq/s, off 5.8 / 5.8 / 5.7 / 5.8 -> cache 2.5x, ~57 seq/s total vs ~23 |
