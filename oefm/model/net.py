@@ -321,7 +321,8 @@ class Model(nn.Module):
         if self.use_phys_recon:
             if not self.use_physics:
                 raise ValueError("stage2.phys_recon needs stage2.physics=true")
-            self.phys_head = nn.Linear(d, len(s2.get("phys_recon_vars", [0])))  # linear, as the nutrient head
+            self.phys_head = nn.Linear(d, len(s2.get("phys_recon_vars", [0]))   # linear, as the nutrient head
+                                       * len(s2.get("phys_recon_summaries", ["anchor"])))
 
     # ----------------------------------------------------------------- pieces
     def _dt(self, dt):

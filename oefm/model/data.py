@@ -28,6 +28,10 @@ cells are targets; when the input is dropped for the whole sequence (physics_dro
 (`physics_input: false`, the SST-as-target-only arm), every cell is a target. The model predicts the
 targets from E1 pooled per coarse cell (linear head, net.Model.phys_recon_loss).
 
+`phys_recon_summaries` (2027-01-01, default [anchor]): further targets per hidden cell from the 90-day
+history of the same variables (mean7 / mean30 / mean90, trend30 = last week minus the week a month earlier),
+so E1 must carry the thermal history, not only today's value (oefm.model.data.phys_summaries).
+
 `balance: modality_domain` (loss config): each sequence carries its training domain (Florida / corridors)
 so the reconstruction loss is averaged per (sensor family, domain) before the weighted mean.
 """
@@ -105,6 +109,40 @@ def physics_item(ph: dict | None) -> dict | None:
             "static": np.nan_to_num(np.arcsinh(st / DEPTH_SCALE)).astype(np.float32), "static_mask": np.isfinite(st)}
 
 
+PHYS_SUMMARIES = ("anchor", "mean7", "mean30", "mean90", "trend30")
+
+
+def phys_summaries(vals: np.ndarray, mask: np.ndarray, names) -> tuple[np.ndarray, np.ndarray]:
+    """Reconstruction targets from the daily physics of the target variables (vals / mask [Vr, KK, D], z-scored,
+    last day = anchor day) -> [Vr * S, KK] values and mask, summary-major (all variables of the first summary
+    first). anchor = the anchor-day value; meanN = mean over the last N days (>= N / 2 valid days); trend30 = mean
+    of the last 7 days minus the mean of days -37 .. -31 (>= 4 valid days in each): the month's warming / cooling."""
+    def wmean(lo, hi, need):
+        v, m = vals[..., lo:hi], mask[..., lo:hi]
+        n = m.sum(-1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            mu = np.where(m, v, 0.0).sum(-1) / np.maximum(n, 1)
+        return mu, n >= need
+
+    d = vals.shape[-1]
+    out_v, out_m = [], []
+    for s in names:
+        if s == "anchor":
+            v, m = vals[..., -1], mask[..., -1]
+        elif s.startswith("mean") and s[4:].isdigit():
+            k = min(int(s[4:]), d)
+            v, m = wmean(d - k, d, max(1, k // 2))
+        elif s == "trend30":
+            a, ma = wmean(d - 7, d, 4)
+            b, mb = wmean(max(0, d - 37), max(0, d - 30), 4)
+            v, m = a - b, ma & mb & (d >= 37)
+        else:
+            raise ValueError(f"stage2.phys_recon_summaries: unknown '{s}' (known: {PHYS_SUMMARIES})")
+        out_v.append(np.where(m, v, 0.0))
+        out_m.append(m)
+    return np.concatenate(out_v).astype(np.float32), np.concatenate(out_m)
+
+
 def nutrient_item(tg: dict | None, min_coverage: float = 0.5) -> dict | None:
     """Loader targets -> nutrient head targets: values [2, K*K] (normalised log PO4, NO3), mask."""
     if tg is None or "coarse_normalized" not in (tg.get("pisces") or {}):
@@ -176,6 +214,7 @@ class TrainData(torch.utils.data.Dataset):
         self.phys_input = bool(s2.get("physics_input", True))
         self.phys_recon_vars = [int(v) for v in s2.get("phys_recon_vars", [0])]
         self.phys_mask = (float(s2.get("phys_mask_lo", 0.25)), float(s2.get("phys_mask_hi", 1.0)))
+        self.phys_summaries = list(s2.get("phys_recon_summaries", ["anchor"]))
         if self.phys_recon and not self.physics:
             raise ValueError("stage2.phys_recon needs stage2.physics=true (the cube supplies the targets); "
                              "use stage2.physics_input=false for SST as a target only")
@@ -277,8 +316,9 @@ class TrainData(torch.utils.data.Dataset):
         it = physics_item(ph)
         if it is None:
             return {}
-        v = it["values"].astype(np.float32)[self.phys_recon_vars, :, -1]               # [Vr, KK] anchor day
-        m = it["mask"][self.phys_recon_vars, :, -1]
+        # [Vr * S, KK]: anchor-day value (default) and optional summaries of the 90-day history
+        v, m = phys_summaries(it["values"].astype(np.float32)[self.phys_recon_vars],
+                              it["mask"][self.phys_recon_vars], getattr(self, "phys_summaries", ["anchor"]))
         kk = v.shape[1]
         out = {}
         if self.phys_input and rng.random() >= self.physics_dropout:

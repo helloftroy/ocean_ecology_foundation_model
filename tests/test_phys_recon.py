@@ -8,7 +8,7 @@ import numpy as np
 try:
     import torch
 
-    from oefm.model.data import TrainData, collate, physics_item, sample_mask
+    from oefm.model.data import TrainData, collate, phys_summaries, physics_item, sample_mask
     from oefm.model.net import Model
     from test_model import TINY, fake_obs
     from test_stage2_model import D_DAYS, V, loader_physics
@@ -90,6 +90,38 @@ class TestPhysRecon(unittest.TestCase):
         o2 = m2(b2, phys_w=1.0)
         o2["loss"].backward()
         self.assertGreater(float(m2.phys_head.weight.grad.abs().sum()), 0)
+
+    def test_history_summaries(self):
+        d = 40
+        vals = np.tile(np.arange(d, dtype="f4"), (1, 2, 1))           # [1 var, 2 cells, 40 days]: value = day index
+        mask = np.ones_like(vals, bool)
+        mask[0, 1, -20:] = False                                        # cell 1: last 20 days missing
+        v, m = phys_summaries(vals, mask, ["anchor", "mean7", "mean30", "trend30"])
+        self.assertEqual(v.shape, (4, 2))
+        np.testing.assert_allclose(v[:, 0], [39, 36, 24.5, 36 - 6])      # last 7 mean 36; days 3..9 mean 6
+        np.testing.assert_array_equal(m[:, 1], [False, False, False, False])   # mean30: 10 of 30 valid < 15
+        self.assertTrue(m[:, 0].all())
+        self.assertFalse(phys_summaries(vals[..., :20], mask[..., :20], ["trend30"])[1].any())   # history too short
+        with self.assertRaises(ValueError):
+            phys_summaries(vals, mask, ["median"])
+        # data + model: 3 summaries -> 3 targets per cell, hidden cells only, head of 3 outputs
+        rng = np.random.default_rng(5)
+        ph = loader_physics(rng)
+        data = bare_data()
+        data.phys_summaries = ["anchor", "mean7", "trend30"]
+        out = data._phys_recon(ph, np.random.default_rng(1))
+        self.assertEqual(out["phys_tgt"]["values"].shape, (3, 16))
+        hid = ~out["physics"]["mask"].any(axis=(0, 2))
+        self.assertFalse((out["phys_tgt"]["mask"] & ~hid[None]).any())
+        self.assertFalse(out["phys_tgt"]["mask"][2].any())              # 10 test days < 37: no trend target
+        c = cfg()
+        c["stage2"]["phys_recon_summaries"] = ["anchor", "mean7", "trend30"]
+        m = Model(c)
+        self.assertEqual(m.phys_head.out_features, 3)
+        its = items(rng, data)
+        o = m(to_batch(its), phys_w=1.0)
+        self.assertTrue(torch.isfinite(o["phys_rec"]))
+        o["loss"].backward()
 
     def test_modality_domain_balance(self):
         torch.manual_seed(0)
